@@ -39,3 +39,20 @@ yarn-error.*
 # generated native folders
 /ios
 /android
+
+# AWS Amplify Gen 2 local state & generated outputs
+.amplify/
+amplify_outputs*.json
+
+# Environment files and secrets
+.env
+.env.*
+!.env.example
+
+# AWS generated configuration
+amplify_outputs*.json
+.amplify/
+
+# Dependencies and local build files
+node_modules/
+.expo/

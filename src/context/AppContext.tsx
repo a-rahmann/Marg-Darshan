@@ -1,0 +1,459 @@
+import React, { createContext, useContext, useEffect, useState } from 'react';
+import {
+  AccessibilityReportRecord,
+  EmergencyContact,
+  FullUserProfile,
+  HomeAddress,
+  InterfacePreferences,
+  MobilityPreferences,
+  PlaceCandidate,
+  RankingMode,
+  RouteOption,
+  TemporaryJourneyOverrides,
+  TransportMode,
+  UserProfile,
+} from '../types/domain';
+import { DEFAULT_INTERFACE_PREFS } from '../theme/ThemeContext';
+import {
+  loadLocalReports,
+  loadRecentPlaces,
+  loadStoredProfile,
+  saveLocalReports,
+  saveRecentPlaces,
+  saveStoredProfile,
+} from '../services/storage/localStore';
+import { DEV_SAMPLE_PLACES } from '../services/mapping/devFallbackProvider';
+import { hasLiveAmplifyOutputs } from '../services/aws/amplifyConfig';
+import {
+  AppAuthSession,
+  SignInFlowResult,
+  SignUpFlowResult,
+  authConfirmPasswordReset,
+  authConfirmSignUp,
+  authRequestPasswordReset,
+  authResendSignUpCode,
+  authSignIn,
+  authSignOut,
+  authSignUp,
+  getRestoredSession,
+} from '../services/aws/authService';
+import {
+  loadProfileFromAws,
+  saveProfileToAws,
+} from '../services/aws/profileSync';
+
+const DEFAULT_MOBILITY: MobilityPreferences = {
+  walkingDistanceLimitMeters: 500,
+  stairPreference: 'YES',
+  slopePreference: 'YES',
+  mobilityAid: 'NONE',
+  requiresFrequentRestBreaks: false,
+  preferLessWalking: false,
+};
+
+function createEmptyProfile(userId: string, email: string): FullUserProfile {
+  const now = new Date().toISOString();
+  return {
+    personal: {
+      id: userId,
+      fullName: '',
+      email,
+      phone: '',
+      preferredLanguage: 'EN',
+      accessibilityRequirements: [],
+      homeAddressCompleted: false,
+      onboardingCompleted: false,
+      createdAt: now,
+      updatedAt: now,
+    },
+    emergencyContacts: [],
+    mobility: DEFAULT_MOBILITY,
+    interfacePrefs: DEFAULT_INTERFACE_PREFS,
+  };
+}
+
+export interface JourneyDraft {
+  originLabel: string;
+  originLat?: number;
+  originLng?: number;
+  destination?: PlaceCandidate;
+  destinationQuery: string;
+  transportMode: TransportMode;
+  rankingMode: RankingMode;
+  overrides: TemporaryJourneyOverrides;
+  selectedRoute?: RouteOption;
+}
+
+export type ProfileSyncStatus = 'SYNCED' | 'LOCAL_ONLY' | 'SYNC_ERROR';
+
+interface AppContextValue {
+  hydrated: boolean;
+  authMode: 'COGNITO' | 'DEVELOPMENT_LOCAL';
+  session: AppAuthSession | null;
+  profile: FullUserProfile;
+  syncStatus: ProfileSyncStatus;
+  syncNote?: string;
+  recentDestinations: PlaceCandidate[];
+  reports: AccessibilityReportRecord[];
+  journeyDraft: JourneyDraft;
+  signIn: (email: string, password: string) => Promise<SignInFlowResult>;
+  signUp: (email: string, password: string, fullName: string) => Promise<SignUpFlowResult>;
+  confirmSignUp: (email: string, code: string, password?: string) => Promise<void>;
+  resendSignUpCode: (email: string) => Promise<void>;
+  requestPasswordReset: (
+    email: string
+  ) => Promise<{ mode: 'COGNITO' | 'DEVELOPMENT_LOCAL' }>;
+  confirmPasswordReset: (
+    email: string,
+    code: string,
+    newPassword: string
+  ) => Promise<void>;
+  signOut: () => Promise<void>;
+  updatePersonalDraft: (patch: Partial<UserProfile>) => void;
+  updateEmergencyContactsDraft: (contacts: EmergencyContact[]) => void;
+  updateMobilityDraft: (patch: Partial<MobilityPreferences>) => void;
+  updateInterfaceDraft: (patch: Partial<InterfacePreferences>) => void;
+  saveCompleteProfile: () => Promise<void>;
+  saveHomeAddress: (address?: HomeAddress) => Promise<void>;
+  saveProfileChanges: () => Promise<void>;
+  updateJourneyDraft: (patch: Partial<JourneyDraft>) => void;
+  selectRouteForNavigation: (route: RouteOption) => Promise<void>;
+  addAccessibilityReport: (
+    report: Omit<
+      AccessibilityReportRecord,
+      'id' | 'reporterId' | 'createdAt' | 'expiresAt' | 'verificationStatus'
+    >
+  ) => Promise<void>;
+}
+
+const AppContext = createContext<AppContextValue | null>(null);
+
+const INITIAL_JOURNEY_DRAFT: JourneyDraft = {
+  originLabel: 'Current Location',
+  destinationQuery: '',
+  transportMode: 'TRANSIT',
+  rankingMode: 'BALANCED',
+  overrides: { enabled: false },
+};
+
+const SEEDED_COMMUNITY_REPORTS: AccessibilityReportRecord[] = [
+  {
+    id: 'seed-rep-1',
+    reporterId: 'community-verified-1',
+    latitude: 17.4344,
+    longitude: 78.5013,
+    locationLabel: 'Secunderabad Station East Ramp',
+    issueCategory: 'UNAVAILABLE_RAMP',
+    description: 'Temporary maintenance barrier near east entrance; west lift remains open.',
+    verificationStatus: 'CONFIRMED',
+    createdAt: new Date(Date.now() - 3600 * 1000 * 4).toISOString(),
+    expiresAt: new Date(Date.now() + 3600 * 1000 * 48).toISOString(),
+  },
+];
+
+export function AppProvider({ children }: { children: React.ReactNode }) {
+  const authMode = hasLiveAmplifyOutputs() ? 'COGNITO' : 'DEVELOPMENT_LOCAL';
+  const [hydrated, setHydrated] = useState(false);
+  const [session, setSession] = useState<AppAuthSession | null>(null);
+  const [profile, setProfile] = useState<FullUserProfile>(() =>
+    createEmptyProfile('local-dev-user', '')
+  );
+  const [syncStatus, setSyncStatus] = useState<ProfileSyncStatus>('LOCAL_ONLY');
+  const [syncNote, setSyncNote] = useState<string | undefined>();
+  const [recentDestinations, setRecentDestinations] = useState<PlaceCandidate[]>([]);
+  const [reports, setReports] = useState<AccessibilityReportRecord[]>(SEEDED_COMMUNITY_REPORTS);
+  const [journeyDraft, setJourneyDraft] = useState<JourneyDraft>(INITIAL_JOURNEY_DRAFT);
+
+  const hydrateUserProfile = async (activeSession: AppAuthSession) => {
+    const cached = await loadStoredProfile();
+    if (activeSession.mode === 'COGNITO') {
+      try {
+        const cloudProfile = await loadProfileFromAws(
+          activeSession.userId,
+          activeSession.email
+        );
+        if (cloudProfile) {
+          setProfile(cloudProfile);
+          await saveStoredProfile(cloudProfile);
+          setSyncStatus('SYNCED');
+          setSyncNote('Synced with AWS DynamoDB');
+          return;
+        }
+      } catch (err) {
+        setSyncStatus('SYNC_ERROR');
+        setSyncNote(
+          err instanceof Error
+            ? `Using cached profile (${err.message})`
+            : 'Using local profile cache'
+        );
+      }
+    }
+
+    if (
+      cached &&
+      cached.personal.email.toLowerCase() === activeSession.email.toLowerCase()
+    ) {
+      setProfile(cached);
+    } else {
+      const fresh = createEmptyProfile(activeSession.userId, activeSession.email);
+      setProfile(fresh);
+      await saveStoredProfile(fresh);
+    }
+    if (activeSession.mode === 'DEVELOPMENT_LOCAL') {
+      setSyncStatus('LOCAL_ONLY');
+      setSyncNote('Local cache (deploy AWS sandbox for DynamoDB sync)');
+    }
+  };
+
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        const [restored, storedRecent, storedReports] = await Promise.all([
+          getRestoredSession(),
+          loadRecentPlaces(),
+          loadLocalReports(),
+        ]);
+        if (!active) return;
+        setSession(restored);
+        if (restored) {
+          await hydrateUserProfile(restored);
+        }
+        setRecentDestinations(
+          storedRecent.length > 0 ? storedRecent : DEV_SAMPLE_PLACES.slice(0, 2)
+        );
+        if (storedReports.length > 0) {
+          setReports(storedReports);
+        }
+      } finally {
+        if (active) setHydrated(true);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const persistProfileEverywhere = async (nextProfile: FullUserProfile) => {
+    setProfile(nextProfile);
+    await saveStoredProfile(nextProfile);
+
+    if (session?.mode === 'COGNITO') {
+      const res = await saveProfileToAws(nextProfile);
+      if (res.synced) {
+        setSyncStatus('SYNCED');
+        setSyncNote('Synced with AWS DynamoDB');
+      } else {
+        setSyncStatus('SYNC_ERROR');
+        setSyncNote(res.reason ?? 'Saved locally; AWS sync pending.');
+      }
+    } else {
+      setSyncStatus('LOCAL_ONLY');
+    }
+  };
+
+  const signIn = async (email: string, password: string) => {
+    const result = await authSignIn(email, password);
+    if (result.status === 'SIGNED_IN') {
+      setSession(result.session);
+      await hydrateUserProfile(result.session);
+    }
+    return result;
+  };
+
+  const signUp = async (email: string, password: string, fullName: string) => {
+    const result = await authSignUp(email, password, fullName);
+    if (result.status === 'SIGNED_IN') {
+      setSession(result.session);
+      const fresh = createEmptyProfile(result.session.userId, result.session.email);
+      fresh.personal.fullName = fullName.trim();
+      setProfile(fresh);
+      await saveStoredProfile(fresh);
+    }
+    return result;
+  };
+
+  const confirmSignUp = async (email: string, code: string, password?: string) => {
+    await authConfirmSignUp(email, code);
+    if (password) {
+      const signInRes = await authSignIn(email, password);
+      if (signInRes.status === 'SIGNED_IN') {
+        setSession(signInRes.session);
+        await hydrateUserProfile(signInRes.session);
+      }
+    }
+  };
+
+  const resendSignUpCode = async (email: string) => {
+    await authResendSignUpCode(email);
+  };
+
+  const requestPasswordReset = async (email: string) => {
+    return authRequestPasswordReset(email);
+  };
+
+  const confirmPasswordReset = async (
+    email: string,
+    code: string,
+    newPassword: string
+  ) => {
+    await authConfirmPasswordReset(email, code, newPassword);
+  };
+
+  const signOut = async () => {
+    await authSignOut();
+    setSession(null);
+  };
+
+  const updatePersonalDraft = (patch: Partial<UserProfile>) => {
+    setProfile((prev) => ({
+      ...prev,
+      personal: {
+        ...prev.personal,
+        ...patch,
+        updatedAt: new Date().toISOString(),
+      },
+    }));
+  };
+
+  const updateEmergencyContactsDraft = (contacts: EmergencyContact[]) => {
+    setProfile((prev) => ({
+      ...prev,
+      emergencyContacts: contacts,
+    }));
+  };
+
+  const updateMobilityDraft = (patch: Partial<MobilityPreferences>) => {
+    setProfile((prev) => ({
+      ...prev,
+      mobility: {
+        ...prev.mobility,
+        ...patch,
+      },
+    }));
+  };
+
+  const updateInterfaceDraft = (patch: Partial<InterfacePreferences>) => {
+    setProfile((prev) => ({
+      ...prev,
+      interfacePrefs: {
+        ...prev.interfacePrefs,
+        ...patch,
+      },
+    }));
+  };
+
+  const saveCompleteProfile = async () => {
+    const completed: FullUserProfile = {
+      ...profile,
+      personal: {
+        ...profile.personal,
+        onboardingCompleted: true,
+        updatedAt: new Date().toISOString(),
+      },
+    };
+    await persistProfileEverywhere(completed);
+  };
+
+  const saveHomeAddress = async (address?: HomeAddress) => {
+    const updated: FullUserProfile = {
+      ...profile,
+      personal: {
+        ...profile.personal,
+        homeAddress: address,
+        homeAddressCompleted: true,
+        updatedAt: new Date().toISOString(),
+      },
+    };
+    await persistProfileEverywhere(updated);
+  };
+
+  const saveProfileChanges = async () => {
+    const updated: FullUserProfile = {
+      ...profile,
+      personal: {
+        ...profile.personal,
+        updatedAt: new Date().toISOString(),
+      },
+    };
+    await persistProfileEverywhere(updated);
+  };
+
+  const updateJourneyDraft = (patch: Partial<JourneyDraft>) => {
+    setJourneyDraft((prev) => ({ ...prev, ...patch }));
+  };
+
+  const selectRouteForNavigation = async (route: RouteOption) => {
+    setJourneyDraft((prev) => ({ ...prev, selectedRoute: route }));
+    if (journeyDraft.destination) {
+      const updated = [
+        journeyDraft.destination,
+        ...recentDestinations.filter((d) => d.id !== journeyDraft.destination?.id),
+      ].slice(0, 6);
+      setRecentDestinations(updated);
+      await saveRecentPlaces(updated);
+    }
+  };
+
+  const addAccessibilityReport = async (
+    input: Omit<
+      AccessibilityReportRecord,
+      'id' | 'reporterId' | 'createdAt' | 'expiresAt' | 'verificationStatus'
+    >
+  ) => {
+    const now = new Date();
+    const expires = new Date(now.getTime() + 72 * 3600 * 1000);
+    const newReport: AccessibilityReportRecord = {
+      ...input,
+      id: `rep-${Date.now()}`,
+      reporterId: session?.userId ?? 'local-user',
+      verificationStatus: 'PENDING',
+      createdAt: now.toISOString(),
+      expiresAt: expires.toISOString(),
+    };
+    const next = [newReport, ...reports];
+    setReports(next);
+    await saveLocalReports(next);
+  };
+
+  return (
+    <AppContext.Provider
+      value={{
+        hydrated,
+        authMode,
+        session,
+        profile,
+        syncStatus,
+        syncNote,
+        recentDestinations,
+        reports,
+        journeyDraft,
+        signIn,
+        signUp,
+        confirmSignUp,
+        resendSignUpCode,
+        requestPasswordReset,
+        confirmPasswordReset,
+        signOut,
+        updatePersonalDraft,
+        updateEmergencyContactsDraft,
+        updateMobilityDraft,
+        updateInterfaceDraft,
+        saveCompleteProfile,
+        saveHomeAddress,
+        saveProfileChanges,
+        updateJourneyDraft,
+        selectRouteForNavigation,
+        addAccessibilityReport,
+      }}
+    >
+      {children}
+    </AppContext.Provider>
+  );
+}
+
+export function useAppState(): AppContextValue {
+  const ctx = useContext(AppContext);
+  if (!ctx) throw new Error('useAppState must be used inside AppProvider');
+  return ctx;
+}
