@@ -187,7 +187,8 @@ function filterDevPlaces(query: string): PlaceCandidate[] {
   const matches = DEV_SAMPLE_PLACES.filter(
     (p) =>
       p.label.toLowerCase().includes(lower) ||
-      p.address.toLowerCase().includes(lower)
+      p.address.toLowerCase().includes(lower) ||
+      (p.category?.toLowerCase().includes(lower) ?? false)
   );
   return matches.length > 0 ? matches : DEV_SAMPLE_PLACES;
 }

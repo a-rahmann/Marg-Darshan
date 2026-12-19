@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 import { router } from 'expo-router';
+import { Ionicons } from '@expo/vector-icons';
 import { ScreenContainer } from '../../components/ScreenContainer';
 import { AccessibleButton } from '../../components/AccessibleButton';
 import { InfoCard } from '../../components/InfoCard';
@@ -34,17 +35,40 @@ export default function ProfileScreen() {
 
   return (
     <ScreenContainer>
-      <Text
-        accessibilityRole="header"
+      <View
         style={{
-          color: theme.colors.textPrimary,
-          fontSize: theme.typography.title,
-          fontWeight: theme.typography.weightBold,
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: 10,
           marginBottom: 8,
         }}
       >
-        My Profile
-      </Text>
+        <Pressable
+          onPress={() => router.replace('/(tabs)')}
+          accessibilityRole="button"
+          accessibilityLabel="Back to home map"
+          style={{
+            width: 40,
+            height: 40,
+            borderRadius: 20,
+            backgroundColor: theme.colors.surfaceMuted,
+            alignItems: 'center',
+            justifyContent: 'center',
+          }}
+        >
+          <Ionicons name="arrow-back" size={20} color={theme.colors.textPrimary} />
+        </Pressable>
+        <Text
+          accessibilityRole="header"
+          style={{
+            color: theme.colors.textPrimary,
+            fontSize: theme.typography.title,
+            fontWeight: theme.typography.weightBold,
+          }}
+        >
+          Profile &amp; Settings
+        </Text>
+      </View>
 
       <View style={{ marginBottom: theme.spacing.md }}>
         <StatusBadge

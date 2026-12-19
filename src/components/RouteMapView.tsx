@@ -14,6 +14,7 @@ interface RouteMapViewProps {
   fillParent?: boolean;
   followUser?: boolean;
   showsUserLocation?: boolean;
+  showRecenterButton?: boolean;
   onSelectCoordinate?: (coord: LatLng) => void;
 }
 
@@ -31,6 +32,7 @@ export function RouteMapView({
   fillParent = false,
   followUser = false,
   showsUserLocation = true,
+  showRecenterButton = true,
   onSelectCoordinate,
 }: RouteMapViewProps) {
   const theme = useAppTheme();
@@ -121,8 +123,8 @@ export function RouteMapView({
         mapType="standard"
         userInterfaceStyle={theme.highContrast ? 'dark' : 'light'}
         showsUserLocation={showsUserLocation}
-        showsMyLocationButton
-        showsCompass
+        showsMyLocationButton={showRecenterButton}
+        showsCompass={showRecenterButton}
         showsBuildings
         onMapReady={fitRouteCoordinates}
         onPress={(e) => {
@@ -132,34 +134,36 @@ export function RouteMapView({
         }}
       >
         {origin ? (
-          <Marker coordinate={origin} title="Start" pinColor="#0F766E" />
+          <Marker coordinate={origin} title="Start" pinColor={theme.colors.primary} />
         ) : null}
         {destination ? (
-          <Marker coordinate={destination} title="Destination" pinColor="#DC2626" />
+          <Marker coordinate={destination} title="Destination" pinColor={theme.colors.danger} />
         ) : null}
         {polylinePoints && polylinePoints.length > 1 ? (
           <Polyline
             coordinates={polylinePoints}
-            strokeColor={theme.highContrast ? '#FFD60A' : '#1A73E8'}
+            strokeColor={theme.colors.primary}
             strokeWidth={6}
           />
         ) : null}
       </MapView>
 
-      <Pressable
-        onPress={handleRecenter}
-        accessibilityRole="button"
-        accessibilityLabel="Recenter map"
-        style={[
-          styles.recenterBtn,
-          {
-            backgroundColor: theme.colors.surface,
-            borderColor: theme.colors.border,
-          },
-        ]}
-      >
-        <Ionicons name="locate" size={20} color={theme.colors.primary} />
-      </Pressable>
+      {showRecenterButton ? (
+        <Pressable
+          onPress={handleRecenter}
+          accessibilityRole="button"
+          accessibilityLabel="Recenter map"
+          style={[
+            styles.recenterBtn,
+            {
+              backgroundColor: theme.colors.surface,
+              borderColor: theme.colors.border,
+            },
+          ]}
+        >
+          <Ionicons name="locate" size={20} color={theme.colors.primary} />
+        </Pressable>
+      ) : null}
     </View>
   );
 }

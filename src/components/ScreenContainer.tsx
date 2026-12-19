@@ -44,7 +44,7 @@ export function ScreenContainer({
             styles.devBanner,
             {
               backgroundColor: theme.colors.warningSurface,
-              borderColor: theme.colors.warning,
+              borderColor: theme.colors.border,
               borderRadius: theme.radii.sm,
               padding: theme.spacing.sm,
               marginBottom: theme.spacing.md,

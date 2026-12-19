@@ -163,6 +163,8 @@ export interface PlaceCandidate {
   address: string;
   latitude: number;
   longitude: number;
+  category?: string;
+  imageUrls?: string[];
 }
 
 export type ReportCategory =

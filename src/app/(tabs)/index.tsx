@@ -1,256 +1,363 @@
-import React, { useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { ScreenContainer } from '../../components/ScreenContainer';
-import { AccessibleInput } from '../../components/AccessibleInput';
-import { AccessibleButton } from '../../components/AccessibleButton';
+import { RouteMapView } from '../../components/RouteMapView';
+import { ProfileSidebar } from '../../components/ProfileSidebar';
+import { DestinationSearchSheet } from '../../components/DestinationSearchSheet';
+import { DestinationPreviewSheet } from '../../components/DestinationPreviewSheet';
 import { useAppTheme } from '../../theme/ThemeContext';
 import { useAppState } from '../../context/AppContext';
-import { en } from '../../i18n/en';
-import { PlaceCandidate } from '../../types/domain';
-
-function ActionCard({
-  icon,
-  title,
-  subtitle,
-  onPress,
-}: {
-  icon: keyof typeof Ionicons.glyphMap;
-  title: string;
-  subtitle: string;
-  onPress: () => void;
-}) {
-  const theme = useAppTheme();
-  return (
-    <Pressable
-      onPress={onPress}
-      accessibilityRole="button"
-      accessibilityLabel={title}
-      accessibilityHint={subtitle}
-      style={({ pressed }) => [
-        styles.hubCard,
-        {
-          backgroundColor: theme.colors.surface,
-          borderColor: theme.colors.border,
-          borderWidth: theme.highContrast ? 2 : 1.5,
-          borderRadius: theme.radii.md,
-          padding: theme.spacing.md,
-          minHeight: theme.buttonMinHeight + 24,
-          opacity: pressed ? 0.88 : 1,
-        },
-      ]}
-    >
-      <View style={[styles.iconCircle, { backgroundColor: theme.colors.accentSurface }]}>
-        <Ionicons name={icon} size={24} color={theme.colors.primary} />
-      </View>
-      <View style={styles.hubText}>
-        <Text
-          style={{
-            color: theme.colors.textPrimary,
-            fontSize: theme.typography.subheading,
-            fontWeight: theme.typography.weightBold,
-          }}
-        >
-          {title}
-        </Text>
-        {!theme.simplifiedInterface ? (
-          <Text
-            style={{
-              color: theme.colors.textSecondary,
-              fontSize: theme.typography.caption,
-              marginTop: 2,
-            }}
-          >
-            {subtitle}
-          </Text>
-        ) : null}
-      </View>
-      <Ionicons name="chevron-forward" size={22} color={theme.colors.textSecondary} />
-    </Pressable>
-  );
-}
+import { LatLng, PlaceCandidate } from '../../types/domain';
+import { getCurrentCoordinatesOnDevice } from '../../services/mapping/mappingProvider';
+import { triggerNavigationHaptic } from '../../services/navigation/haptics';
 
 export default function HomeDashboardScreen() {
   const theme = useAppTheme();
-  const { profile, recentDestinations, updateJourneyDraft } = useAppState();
-  const [searchQuery, setSearchQuery] = useState('');
+  const insets = useSafeAreaInsets();
+  const {
+    profile,
+    favoritePlaces,
+    toggleFavoritePlace,
+    addRecentDestination,
+    updateJourneyDraft,
+  } = useAppState();
 
-  const startJourneyWithQuery = (place?: PlaceCandidate) => {
-    if (place) {
-      updateJourneyDraft({
-        destination: place,
-        destinationQuery: place.label,
-      });
-    } else {
-      updateJourneyDraft({
-        destination: undefined,
-        destinationQuery: searchQuery.trim(),
-      });
-    }
+  const [userCoords, setUserCoords] = useState<LatLng | null>(null);
+  const [selectedPlace, setSelectedPlace] = useState<PlaceCandidate | null>(null);
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchInitialQuery, setSearchInitialQuery] = useState('');
+  const [followUser, setFollowUser] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    void getCurrentCoordinatesOnDevice().then((coords) => {
+      if (active && coords) {
+        setUserCoords(coords);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const homePlace: PlaceCandidate | null = profile.personal.homeAddress
+    ? {
+        id: 'saved-home-address',
+        label: profile.personal.homeAddress.label || 'Home',
+        address: profile.personal.homeAddress.fullAddress,
+        latitude: profile.personal.homeAddress.latitude ?? 17.4344,
+        longitude: profile.personal.homeAddress.longitude ?? 78.5013,
+        category: 'Home',
+      }
+    : null;
+
+  const openSearch = (initial = '') => {
+    void triggerNavigationHaptic('SELECTION', profile.interfacePrefs.vibrationEnabled);
+    setSearchInitialQuery(initial);
+    setSearchOpen(true);
+  };
+
+  const handleSelectPlace = (place: PlaceCandidate) => {
+    setFollowUser(false);
+    setSelectedPlace(place);
+    void addRecentDestination(place);
+  };
+
+  const handlePlanRoute = (place: PlaceCandidate) => {
+    void triggerNavigationHaptic('SELECTION', profile.interfacePrefs.vibrationEnabled);
+    updateJourneyDraft({
+      destination: place,
+      destinationQuery: place.label,
+    });
     router.push('/journey/planner');
   };
 
+  const handleMapTap = (coord: LatLng) => {
+    const pinned: PlaceCandidate = {
+      id: `pin-${coord.latitude.toFixed(4)}-${coord.longitude.toFixed(4)}`,
+      label: 'Dropped Pin',
+      address: `${coord.latitude.toFixed(5)}, ${coord.longitude.toFixed(5)}`,
+      latitude: coord.latitude,
+      longitude: coord.longitude,
+      category: 'Pinned Location',
+    };
+    setFollowUser(false);
+    setSelectedPlace(pinned);
+  };
+
+  const handleRecenter = async () => {
+    void triggerNavigationHaptic('SELECTION', profile.interfacePrefs.vibrationEnabled);
+    const coords = await getCurrentCoordinatesOnDevice();
+    if (coords) {
+      setUserCoords(coords);
+      setFollowUser(true);
+      setTimeout(() => setFollowUser(false), 600);
+    }
+  };
+
+  const initials = (profile.personal.fullName || profile.personal.email || '')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((p) => p[0]?.toUpperCase() ?? '')
+    .join('');
+
+  const isSelectedFavorite = selectedPlace
+    ? favoritePlaces.some((f) => f.id === selectedPlace.id)
+    : false;
+
+  const glassSurfaceStyle = {
+    backgroundColor: theme.highContrast
+      ? theme.colors.surface
+      : Platform.OS === 'web'
+        ? 'rgba(255, 255, 255, 0.85)'
+        : 'rgba(255, 255, 255, 0.88)',
+    borderColor: theme.highContrast
+      ? theme.colors.border
+      : 'rgba(255, 255, 255, 0.95)',
+    borderWidth: theme.highContrast ? 2 : 1,
+  };
+
   return (
-    <ScreenContainer showDevNotice>
-      <Text
-        accessibilityRole="header"
-        style={{
-          color: theme.colors.textPrimary,
-          fontSize: theme.typography.title,
-          fontWeight: theme.typography.weightBold,
-        }}
-      >
-        {profile.personal.fullName
-          ? `Hello, ${profile.personal.fullName.split(' ')[0]}`
-          : en.appName}
-      </Text>
-      <Text
-        style={{
-          color: theme.colors.textSecondary,
-          fontSize: theme.typography.body,
-          marginTop: 4,
-          marginBottom: theme.spacing.md,
-        }}
-      >
-        {en.home.greeting}
-      </Text>
-
-      <AccessibleInput
-        label="Destination search"
-        value={searchQuery}
-        onChangeText={setSearchQuery}
-        placeholder={en.home.searchPlaceholder}
-        returnKeyType="search"
-        onSubmitEditing={() => startJourneyWithQuery()}
-      />
-      <AccessibleButton
-        label="Plan route to destination"
-        onPress={() => startJourneyWithQuery()}
-      />
-
-      {profile.personal.homeAddress ? (
-        <View style={{ marginTop: theme.spacing.sm }}>
-          <AccessibleButton
-            label={`Go ${profile.personal.homeAddress.label}: ${profile.personal.homeAddress.fullAddress}`}
-            variant="outline"
-            accessibilityHint="Starts planning a journey back to your saved home address"
-            onPress={() =>
-              startJourneyWithQuery({
-                id: 'saved-home-address',
-                label: profile.personal.homeAddress?.label || 'Home',
-                address: profile.personal.homeAddress?.fullAddress || '',
-                latitude: profile.personal.homeAddress?.latitude ?? 17.4344,
-                longitude: profile.personal.homeAddress?.longitude ?? 78.5013,
-              })
-            }
-          />
-        </View>
-      ) : null}
-
-      <View style={{ height: theme.spacing.lg }} />
-      <View style={{ gap: theme.spacing.sm }}>
-        <ActionCard
-          icon="navigate-outline"
-          title={en.home.planJourney}
-          subtitle={en.home.planJourneySub}
-          onPress={() => router.push('/journey/planner')}
-        />
-        <ActionCard
-          icon="mic-outline"
-          title={en.home.myAssistant}
-          subtitle={en.home.myAssistantSub}
-          onPress={() => router.push('/(tabs)/assistant')}
-        />
-        <ActionCard
-          icon="person-outline"
-          title={en.home.myProfile}
-          subtitle={en.home.myProfileSub}
-          onPress={() => router.push('/(tabs)/profile')}
-        />
-        <ActionCard
-          icon="alert-circle-outline"
-          title={en.home.myReports}
-          subtitle={en.home.myReportsSub}
-          onPress={() => router.push('/(tabs)/reports')}
+    <View style={[styles.root, { backgroundColor: theme.colors.background }]}>
+      {/* Full-bleed background map */}
+      <View style={StyleSheet.absoluteFill}>
+        <RouteMapView
+          fillParent
+          showRecenterButton={false}
+          showsUserLocation
+          followUser={followUser}
+          userLocation={userCoords ?? undefined}
+          destination={
+            selectedPlace
+              ? {
+                  latitude: selectedPlace.latitude,
+                  longitude: selectedPlace.longitude,
+                }
+              : undefined
+          }
+          onSelectCoordinate={handleMapTap}
         />
       </View>
 
-      <Text
-        style={{
-          color: theme.colors.textPrimary,
-          fontSize: theme.typography.subheading,
-          fontWeight: theme.typography.weightBold,
-          marginTop: theme.spacing.lg,
-          marginBottom: theme.spacing.sm,
-        }}
+      {/* Top floating row: translucent Profile button + Glass Search Destination bar */}
+      <View
+        pointerEvents="box-none"
+        style={[
+          styles.topOverlay,
+          { paddingTop: Math.max(insets.top, 12) + 8 },
+        ]}
       >
-        {en.home.recentDestinations}
-      </Text>
-
-      {recentDestinations.length === 0 ? (
-        <Text
-          style={{
-            color: theme.colors.textSecondary,
-            fontSize: theme.typography.body,
+        <Pressable
+          onPress={() => {
+            void triggerNavigationHaptic(
+              'SELECTION',
+              profile.interfacePrefs.vibrationEnabled
+            );
+            setSidebarOpen(true);
           }}
+          accessibilityRole="button"
+          accessibilityLabel="Open profile and settings menu"
+          style={({ pressed }) => [
+            styles.profileCircleBtn,
+            glassSurfaceStyle,
+            { opacity: pressed ? 0.82 : 1 },
+          ]}
         >
-          {en.home.noRecent}
-        </Text>
-      ) : (
-        <View style={{ gap: theme.spacing.sm }}>
-          {recentDestinations.slice(0, 3).map((place) => (
-            <Pressable
-              key={place.id}
-              onPress={() => startJourneyWithQuery(place)}
-              accessibilityRole="button"
-              accessibilityLabel={`Plan journey to ${place.label}`}
+          {initials ? (
+            <Text
               style={{
-                backgroundColor: theme.colors.surface,
-                borderColor: theme.colors.border,
-                borderWidth: theme.highContrast ? 2 : 1,
-                borderRadius: theme.radii.md,
-                padding: theme.spacing.md,
+                color: theme.colors.primary,
+                fontSize: 15,
+                fontWeight: '800',
               }}
             >
-              <Text
-                style={{
-                  color: theme.colors.textPrimary,
-                  fontSize: theme.typography.body,
-                  fontWeight: theme.typography.weightMedium,
-                }}
-              >
-                {place.label}
-              </Text>
-              <Text
-                style={{
-                  color: theme.colors.textSecondary,
-                  fontSize: theme.typography.caption,
-                  marginTop: 2,
-                }}
-              >
-                {place.address}
-              </Text>
+              {initials}
+            </Text>
+          ) : (
+            <Ionicons
+              name="person-outline"
+              size={21}
+              color={theme.colors.textPrimary}
+            />
+          )}
+        </Pressable>
+
+        <Pressable
+          onPress={() => openSearch(selectedPlace?.label ?? '')}
+          accessibilityRole="search"
+          accessibilityLabel="Search destination"
+          style={({ pressed }) => [
+            styles.glassSearchBar,
+            glassSurfaceStyle,
+            { opacity: pressed ? 0.9 : 1 },
+          ]}
+        >
+          <Ionicons name="search" size={19} color={theme.colors.primary} />
+          <Text
+            numberOfLines={1}
+            style={{
+              flex: 1,
+              color: selectedPlace
+                ? theme.colors.textPrimary
+                : theme.colors.textSecondary,
+              fontSize: theme.typography.body,
+              fontWeight: selectedPlace ? '600' : '400',
+            }}
+          >
+            {selectedPlace ? selectedPlace.label : 'Search destination'}
+          </Text>
+          {selectedPlace ? (
+            <Pressable
+              onPress={() => setSelectedPlace(null)}
+              accessibilityRole="button"
+              accessibilityLabel="Clear destination"
+              hitSlop={8}
+            >
+              <Ionicons
+                name="close-circle"
+                size={20}
+                color={theme.colors.textSecondary}
+              />
             </Pressable>
-          ))}
+          ) : (
+            <View
+              style={[
+                styles.searchMicPill,
+                { backgroundColor: theme.colors.accentSurface },
+              ]}
+            >
+              <Ionicons name="mic-outline" size={16} color={theme.colors.primary} />
+            </View>
+          )}
+        </Pressable>
+      </View>
+
+      {/* Bottom stack: floating GPS recenter button + destination preview/images sheet */}
+      <View pointerEvents="box-none" style={styles.bottomStack}>
+        <View pointerEvents="box-none" style={styles.recenterRow}>
+          <Pressable
+            onPress={() => void handleRecenter()}
+            accessibilityRole="button"
+            accessibilityLabel="Center map on my location"
+            style={({ pressed }) => [
+              styles.recenterCircleBtn,
+              glassSurfaceStyle,
+              { opacity: pressed ? 0.82 : 1 },
+            ]}
+          >
+            <Ionicons name="locate" size={21} color={theme.colors.primary} />
+          </Pressable>
         </View>
-      )}
-    </ScreenContainer>
+
+        <DestinationPreviewSheet
+          place={selectedPlace}
+          isFavorite={isSelectedFavorite}
+          hasHomeAddress={Boolean(homePlace)}
+          onQuickChipPress={(q) => openSearch(q)}
+          onHomePress={() => {
+            if (homePlace) handleSelectPlace(homePlace);
+          }}
+          onToggleFavorite={(place) => void toggleFavoritePlace(place)}
+          onPlanRoute={handlePlanRoute}
+          onClearPlace={() => setSelectedPlace(null)}
+        />
+      </View>
+
+      {/* Left Sliding Profile Sidebar */}
+      <ProfileSidebar
+        visible={sidebarOpen}
+        onClose={() => setSidebarOpen(false)}
+        onSelectPlace={handleSelectPlace}
+        currentPlace={selectedPlace}
+      />
+
+      {/* Slide-up Destination Search Overlay */}
+      <DestinationSearchSheet
+        visible={searchOpen}
+        initialQuery={searchInitialQuery}
+        onClose={() => setSearchOpen(false)}
+        onSelectPlace={handleSelectPlace}
+      />
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  hubCard: {
+  root: {
+    flex: 1,
+  },
+  topOverlay: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 14,
+    paddingHorizontal: 14,
+    gap: 10,
+    zIndex: 10,
   },
-  iconCircle: {
+  profileCircleBtn: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowColor: '#000',
+    shadowOpacity: 0.16,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 3 },
+    elevation: 8,
+  },
+  glassSearchBar: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    minHeight: 48,
+    borderRadius: 24,
+    paddingLeft: 16,
+    paddingRight: 10,
+    shadowColor: '#000',
+    shadowOpacity: 0.15,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 8,
+  },
+  searchMicPill: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  bottomStack: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    zIndex: 9,
+  },
+  recenterRow: {
+    alignItems: 'flex-end',
+    paddingHorizontal: 14,
+    paddingBottom: 10,
+  },
+  recenterCircleBtn: {
     width: 44,
     height: 44,
     borderRadius: 22,
     alignItems: 'center',
     justifyContent: 'center',
+    shadowColor: '#000',
+    shadowOpacity: 0.15,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 6,
   },
-  hubText: { flex: 1 },
 });

@@ -12,6 +12,7 @@ interface RouteMapViewProps {
   fillParent?: boolean;
   followUser?: boolean;
   showsUserLocation?: boolean;
+  showRecenterButton?: boolean;
   onSelectCoordinate?: (coord: LatLng) => void;
 }
 

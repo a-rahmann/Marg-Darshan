@@ -9,6 +9,7 @@ const KEYS = {
   SESSION: 'margdarshan:session:v1',
   PROFILE: 'margdarshan:profile:v1',
   RECENT_PLACES: 'margdarshan:recent_places:v1',
+  FAVORITE_PLACES: 'margdarshan:favorite_places:v1',
   REPORTS: 'margdarshan:reports:v1',
 };
 
@@ -50,7 +51,16 @@ export async function loadRecentPlaces(): Promise<PlaceCandidate[]> {
 }
 
 export async function saveRecentPlaces(places: PlaceCandidate[]): Promise<void> {
-  await AsyncStorage.setItem(KEYS.RECENT_PLACES, JSON.stringify(places.slice(0, 6)));
+  await AsyncStorage.setItem(KEYS.RECENT_PLACES, JSON.stringify(places.slice(0, 12)));
+}
+
+export async function loadFavoritePlaces(): Promise<PlaceCandidate[]> {
+  const raw = await AsyncStorage.getItem(KEYS.FAVORITE_PLACES);
+  return raw ? (JSON.parse(raw) as PlaceCandidate[]) : [];
+}
+
+export async function saveFavoritePlaces(places: PlaceCandidate[]): Promise<void> {
+  await AsyncStorage.setItem(KEYS.FAVORITE_PLACES, JSON.stringify(places));
 }
 
 export async function loadLocalReports(): Promise<AccessibilityReportRecord[]> {

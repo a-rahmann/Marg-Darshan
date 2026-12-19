@@ -13,6 +13,7 @@ export const DEV_SAMPLE_PLACES: PlaceCandidate[] = [
     address: 'Station Road, Secunderabad, Telangana',
     latitude: 17.4344,
     longitude: 78.5013,
+    category: 'Transit',
   },
   {
     id: 'place-nims-hospital',
@@ -20,6 +21,7 @@ export const DEV_SAMPLE_PLACES: PlaceCandidate[] = [
     address: 'Punjagutta, Hyderabad, Telangana',
     latitude: 17.4227,
     longitude: 78.4519,
+    category: 'Hospital',
   },
   {
     id: 'place-kbr-park',
@@ -27,6 +29,23 @@ export const DEV_SAMPLE_PLACES: PlaceCandidate[] = [
     address: 'Jubilee Hills Road No. 2, Hyderabad',
     latitude: 17.4191,
     longitude: 78.4216,
+    category: 'Park',
+  },
+  {
+    id: 'place-roastery-cafe',
+    label: 'Roastery Coffee House',
+    address: 'Banjara Hills Road No. 14, Hyderabad',
+    latitude: 17.4175,
+    longitude: 78.4366,
+    category: 'Cafe',
+  },
+  {
+    id: 'place-apollo-hospital',
+    label: 'Apollo Hospitals, Jubilee Hills',
+    address: 'Film Nagar, Jubilee Hills, Hyderabad',
+    latitude: 17.4156,
+    longitude: 78.4126,
+    category: 'Hospital',
   },
 ];
 

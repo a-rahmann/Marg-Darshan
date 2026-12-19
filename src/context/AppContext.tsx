@@ -15,9 +15,11 @@ import {
 } from '../types/domain';
 import { DEFAULT_INTERFACE_PREFS } from '../theme/ThemeContext';
 import {
+  loadFavoritePlaces,
   loadLocalReports,
   loadRecentPlaces,
   loadStoredProfile,
+  saveFavoritePlaces,
   saveLocalReports,
   saveRecentPlaces,
   saveStoredProfile,
@@ -94,6 +96,7 @@ interface AppContextValue {
   syncStatus: ProfileSyncStatus;
   syncNote?: string;
   recentDestinations: PlaceCandidate[];
+  favoritePlaces: PlaceCandidate[];
   reports: AccessibilityReportRecord[];
   journeyDraft: JourneyDraft;
   signIn: (email: string, password: string) => Promise<SignInFlowResult>;
@@ -117,6 +120,8 @@ interface AppContextValue {
   saveHomeAddress: (address?: HomeAddress) => Promise<void>;
   saveProfileChanges: () => Promise<void>;
   updateJourneyDraft: (patch: Partial<JourneyDraft>) => void;
+  addRecentDestination: (place: PlaceCandidate) => Promise<void>;
+  toggleFavoritePlace: (place: PlaceCandidate) => Promise<void>;
   selectRouteForNavigation: (route: RouteOption) => Promise<void>;
   addAccessibilityReport: (
     report: Omit<
@@ -161,6 +166,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [syncStatus, setSyncStatus] = useState<ProfileSyncStatus>('LOCAL_ONLY');
   const [syncNote, setSyncNote] = useState<string | undefined>();
   const [recentDestinations, setRecentDestinations] = useState<PlaceCandidate[]>([]);
+  const [favoritePlaces, setFavoritePlaces] = useState<PlaceCandidate[]>([]);
   const [reports, setReports] = useState<AccessibilityReportRecord[]>(SEEDED_COMMUNITY_REPORTS);
   const [journeyDraft, setJourneyDraft] = useState<JourneyDraft>(INITIAL_JOURNEY_DRAFT);
 
@@ -209,9 +215,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     let active = true;
     (async () => {
       try {
-        const [restored, storedRecent, storedReports] = await Promise.all([
+        const [restored, storedRecent, storedFavorites, storedReports] = await Promise.all([
           getRestoredSession(),
           loadRecentPlaces(),
+          loadFavoritePlaces(),
           loadLocalReports(),
         ]);
         if (!active) return;
@@ -222,6 +229,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         setRecentDestinations(
           storedRecent.length > 0 ? storedRecent : DEV_SAMPLE_PLACES.slice(0, 2)
         );
+        setFavoritePlaces(storedFavorites);
         if (storedReports.length > 0) {
           setReports(storedReports);
         }
@@ -383,15 +391,28 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setJourneyDraft((prev) => ({ ...prev, ...patch }));
   };
 
+  const addRecentDestination = async (place: PlaceCandidate) => {
+    const updated = [
+      place,
+      ...recentDestinations.filter((d) => d.id !== place.id),
+    ].slice(0, 12);
+    setRecentDestinations(updated);
+    await saveRecentPlaces(updated);
+  };
+
+  const toggleFavoritePlace = async (place: PlaceCandidate) => {
+    const exists = favoritePlaces.some((f) => f.id === place.id);
+    const updated = exists
+      ? favoritePlaces.filter((f) => f.id !== place.id)
+      : [place, ...favoritePlaces];
+    setFavoritePlaces(updated);
+    await saveFavoritePlaces(updated);
+  };
+
   const selectRouteForNavigation = async (route: RouteOption) => {
     setJourneyDraft((prev) => ({ ...prev, selectedRoute: route }));
     if (journeyDraft.destination) {
-      const updated = [
-        journeyDraft.destination,
-        ...recentDestinations.filter((d) => d.id !== journeyDraft.destination?.id),
-      ].slice(0, 6);
-      setRecentDestinations(updated);
-      await saveRecentPlaces(updated);
+      await addRecentDestination(journeyDraft.destination);
     }
   };
 
@@ -426,6 +447,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         syncStatus,
         syncNote,
         recentDestinations,
+        favoritePlaces,
         reports,
         journeyDraft,
         signIn,
@@ -443,6 +465,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         saveHomeAddress,
         saveProfileChanges,
         updateJourneyDraft,
+        addRecentDestination,
+        toggleFavoritePlace,
         selectRouteForNavigation,
         addAccessibilityReport,
       }}
