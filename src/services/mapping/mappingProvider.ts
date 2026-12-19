@@ -9,6 +9,11 @@ import {
 import { hasLiveAmplifyOutputs } from '../aws/amplifyConfig';
 import { getAmplifyDataClient } from '../aws/awsConnectivity';
 import {
+  computeRoutesWithAwsApiKey,
+  isAmazonLocationKeyConfigured,
+  searchPlacesWithAwsApiKey,
+} from '../aws/amazonLocationClient';
+import {
   DEV_SAMPLE_PLACES,
   getDevFallbackRoutes,
 } from './devFallbackProvider';
@@ -91,6 +96,17 @@ class AmplifyAwsLocationMappingProvider implements MappingProvider {
       }
     }
 
+    if (isAmazonLocationKeyConfigured()) {
+      const near = await getCurrentCoordinatesOnDevice(false);
+      const awsPlaces = await searchPlacesWithAwsApiKey(trimmed, near);
+      if (awsPlaces.length > 0) {
+        return {
+          places: awsPlaces,
+          source: 'AMAZON_LOCATION_PLACES',
+        };
+      }
+    }
+
     const geocoded = await geocodeAddressOnDevice(trimmed);
     return {
       places: geocoded ? [geocoded, ...filterDevPlaces(trimmed)] : filterDevPlaces(trimmed),
@@ -152,17 +168,38 @@ class AmplifyAwsLocationMappingProvider implements MappingProvider {
       }
     }
 
+    const resolvedOrigin =
+      request.originLat != null && request.originLng != null
+        ? { latitude: request.originLat, longitude: request.originLng }
+        : await getCurrentCoordinatesOnDevice(true);
+    const resolvedDest =
+      request.destinationLat != null && request.destinationLng != null
+        ? { latitude: request.destinationLat, longitude: request.destinationLng }
+        : undefined;
+
+    if (isAmazonLocationKeyConfigured() && resolvedOrigin && resolvedDest) {
+      const awsRoutes = await computeRoutesWithAwsApiKey({
+        origin: resolvedOrigin,
+        destination: resolvedDest,
+        originLabel: request.originText,
+        destinationLabel: request.destinationText,
+        transportMode: request.transportMode,
+      });
+      if (awsRoutes.length > 0) {
+        return {
+          routes: awsRoutes,
+          source: 'AMAZON_LOCATION_ROUTES',
+        };
+      }
+    }
+
     return {
       routes: getDevFallbackRoutes(
         request.originText,
         request.destinationText,
         request.transportMode,
-        request.originLat != null && request.originLng != null
-          ? { latitude: request.originLat, longitude: request.originLng }
-          : undefined,
-        request.destinationLat != null && request.destinationLng != null
-          ? { latitude: request.destinationLat, longitude: request.destinationLng }
-          : undefined
+        resolvedOrigin ?? undefined,
+        resolvedDest
       ),
       source: 'DEVELOPMENT_FALLBACK',
       notice:
@@ -203,9 +240,14 @@ export async function geocodeAddressOnDevice(
   }
 }
 
-export async function getCurrentCoordinatesOnDevice(): Promise<LatLng | null> {
+export async function getCurrentCoordinatesOnDevice(
+  promptIfNeeded = false
+): Promise<LatLng | null> {
   try {
-    const perm = await Location.getForegroundPermissionsAsync();
+    let perm = await Location.getForegroundPermissionsAsync();
+    if (perm.status !== 'granted' && promptIfNeeded) {
+      perm = await Location.requestForegroundPermissionsAsync();
+    }
     if (perm.status !== 'granted') return null;
     const pos = await Location.getCurrentPositionAsync({
       accuracy: Location.Accuracy.Balanced,

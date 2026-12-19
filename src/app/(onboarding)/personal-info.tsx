@@ -6,6 +6,7 @@ import { StepProgressHeader } from '../../components/StepProgressHeader';
 import { AccessibleInput } from '../../components/AccessibleInput';
 import { AccessibleButton } from '../../components/AccessibleButton';
 import { ChoiceGroup } from '../../components/ChoiceGroup';
+import { GenderGuidePicker } from '../../components/GenderGuidePicker';
 import { useAppTheme } from '../../theme/ThemeContext';
 import { useAppState } from '../../context/AppContext';
 import { LanguageCode } from '../../types/domain';
@@ -72,6 +73,12 @@ export default function PersonalInfoScreen() {
         onChangeText={(ageRange) => updatePersonalDraft({ ageRange })}
         placeholder="e.g., 25–34 or 65+"
         error={error}
+      />
+
+      <GenderGuidePicker
+        value={p.gender ?? 'MALE'}
+        onChange={(gender) => updatePersonalDraft({ gender })}
+        title="Gender (selects your 3D guide character)"
       />
 
       <Text

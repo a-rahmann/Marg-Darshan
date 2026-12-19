@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as Location from 'expo-location';
 import * as Speech from 'expo-speech';
@@ -9,11 +9,28 @@ import { AccessibleButton } from '../../components/AccessibleButton';
 import { ScreenContainer } from '../../components/ScreenContainer';
 import { StatusBadge } from '../../components/StatusBadge';
 import { RouteMapView } from '../../components/RouteMapView';
+import { WrittenRoutePlan } from '../../components/WrittenRoutePlan';
+import { GuideAvatar } from '../../components/GuideAvatar';
 import { useAppTheme } from '../../theme/ThemeContext';
 import { useAppState } from '../../context/AppContext';
 import { triggerNavigationHaptic } from '../../services/navigation/haptics';
+import { inferGuidePose } from '../../services/navigation/guidePose';
+import { getMappingProvider } from '../../services/mapping/mappingProvider';
 import { getSpeechLocale } from '../../i18n';
 import { LatLng } from '../../types/domain';
+
+function distanceMeters(a: LatLng, b: LatLng): number {
+  const R = 6371000;
+  const toRad = (deg: number) => (deg * Math.PI) / 180;
+  const dLat = toRad(b.latitude - a.latitude);
+  const dLng = toRad(b.longitude - a.longitude);
+  const s =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(a.latitude)) *
+      Math.cos(toRad(b.latitude)) *
+      Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(s));
+}
 
 function CompactMapButton({
   icon,
@@ -58,8 +75,13 @@ function CompactMapButton({
 
 export default function LiveNavigationScreen() {
   const theme = useAppTheme();
-  const { profile, journeyDraft, updateNavigationState, clearNavigationState } =
-    useAppState();
+  const {
+    profile,
+    journeyDraft,
+    updateJourneyDraft,
+    updateNavigationState,
+    clearNavigationState,
+  } = useAppState();
   const route = journeyDraft.selectedRoute;
   const [stepIndex, setStepIndex] = useState(0);
   const [userGps, setUserGps] = useState<LatLng | undefined>(
@@ -68,6 +90,9 @@ export default function LiveNavigationScreen() {
       : undefined
   );
   const [gpsActive, setGpsActive] = useState(false);
+  const [showPlanModal, setShowPlanModal] = useState(false);
+  const [wrongTurnActive, setWrongTurnActive] = useState(false);
+  const [rerouting, setRerouting] = useState(false);
 
   useEffect(() => {
     let sub: Location.LocationSubscription | null = null;
@@ -87,10 +112,11 @@ export default function LiveNavigationScreen() {
           },
           (pos) => {
             if (!active) return;
-            setUserGps({
+            const livePos: LatLng = {
               latitude: pos.coords.latitude,
               longitude: pos.coords.longitude,
-            });
+            };
+            setUserGps(livePos);
           }
         );
       } catch {
@@ -124,6 +150,45 @@ export default function LiveNavigationScreen() {
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [route?.id, stepIndex]);
+
+  // Auto-advance step when live GPS reaches the upcoming maneuver point (~25m radius)
+  useEffect(() => {
+    if (!route || !userGps) return;
+    const nextIdx = stepIndex + 1;
+    if (nextIdx >= route.steps.length) return;
+    const nextStep = route.steps[nextIdx];
+    if (nextStep?.latitude == null || nextStep?.longitude == null) return;
+    const dist = distanceMeters(userGps, {
+      latitude: nextStep.latitude,
+      longitude: nextStep.longitude,
+    });
+    if (dist <= 25) {
+      const timer = setTimeout(() => {
+        setWrongTurnActive(false);
+        setStepIndex(nextIdx);
+        void triggerNavigationHaptic(
+          'APPROACHING_TURN',
+          profile.interfacePrefs.vibrationEnabled
+        );
+        if (profile.interfacePrefs.voiceGuidance) {
+          Speech.stop();
+          Speech.speak(nextStep.instruction, {
+            language: getSpeechLocale(profile.personal.preferredLanguage),
+            rate: profile.interfacePrefs.speechSpeed,
+          });
+        }
+      }, 0);
+      return () => clearTimeout(timer);
+    }
+  }, [
+    route,
+    userGps,
+    stepIndex,
+    profile.interfacePrefs.vibrationEnabled,
+    profile.interfacePrefs.voiceGuidance,
+    profile.interfacePrefs.speechSpeed,
+    profile.personal.preferredLanguage,
+  ]);
 
   if (!route) {
     return (
@@ -165,6 +230,7 @@ export default function LiveNavigationScreen() {
   };
 
   const handleNextStep = async () => {
+    setWrongTurnActive(false);
     if (!isFinalStep) {
       const next = stepIndex + 1;
       setStepIndex(next);
@@ -182,13 +248,49 @@ export default function LiveNavigationScreen() {
     }
   };
 
-  const handleSimulateWrongTurn = async () => {
+  const handleReroute = async () => {
+    if (rerouting) return;
+    setWrongTurnActive(true);
+    setRerouting(true);
     await triggerNavigationHaptic(
       'WRONG_DIRECTION',
       profile.interfacePrefs.vibrationEnabled
     );
-    announceStep('Wrong direction detected. Recalculating accessible route.');
+    announceStep('Recalculating route from your current location.');
+    try {
+      const dest = journeyDraft.destination;
+      const originPoint = userGps;
+      if (dest && originPoint) {
+        const res = await getMappingProvider().computeRoutes({
+          originText: 'Current Location',
+          destinationText: dest.label,
+          originLat: originPoint.latitude,
+          originLng: originPoint.longitude,
+          destinationLat: dest.latitude,
+          destinationLng: dest.longitude,
+          transportMode: journeyDraft.transportMode,
+          preferLessWalking: profile.mobility.preferLessWalking,
+        });
+        if (res.routes[0]) {
+          updateJourneyDraft({
+            originLat: originPoint.latitude,
+            originLng: originPoint.longitude,
+            selectedRoute: res.routes[0],
+          });
+          setStepIndex(0);
+          setWrongTurnActive(false);
+          announceStep(res.routes[0].steps[0]?.instruction ?? 'Updated route ready.');
+        }
+      }
+    } finally {
+      setRerouting(false);
+    }
   };
+
+  const guidePose = inferGuidePose(currentStep.instruction, {
+    isArrived: isFinalStep,
+    isWrongDirection: wrongTurnActive,
+  });
 
   const stepIcon: keyof typeof Ionicons.glyphMap =
     currentStep.travelMode === 'TRANSIT'
@@ -318,15 +420,24 @@ export default function LiveNavigationScreen() {
           polylinePoints={route.polylinePoints}
         />
 
+        <View pointerEvents="box-none" style={styles.guideOverlay}>
+          <GuideAvatar
+            gender={profile.personal.gender ?? 'MALE'}
+            pose={guidePose}
+            size={124}
+            onPress={() => announceStep(currentStep.instruction)}
+          />
+        </View>
+
         <View style={styles.floatingControlsBar}>
           <CompactMapButton
-            icon="volume-high"
-            label="Voice"
-            onPress={() => announceStep(currentStep.instruction)}
+            icon="list-outline"
+            label="Steps"
+            onPress={() => setShowPlanModal(true)}
             backgroundColor={theme.colors.surface}
             textColor={theme.colors.textPrimary}
             borderColor={theme.colors.border}
-            accessibilityHint="Speaks the current navigation instruction"
+            accessibilityHint="Opens the full written step-by-step route plan"
           />
           <CompactMapButton
             icon={isFinalStep ? 'checkmark-circle' : 'arrow-forward'}
@@ -338,12 +449,12 @@ export default function LiveNavigationScreen() {
           />
           <CompactMapButton
             icon="refresh"
-            label="Reroute"
-            onPress={() => void handleSimulateWrongTurn()}
+            label={rerouting ? 'Updating' : 'Reroute'}
+            onPress={() => void handleReroute()}
             backgroundColor={theme.colors.surface}
             textColor={theme.colors.accent}
             borderColor={theme.colors.border}
-            accessibilityHint="Triggers wrong-turn vibration alert and reroute announcement"
+            accessibilityHint="Recalculates an Amazon Location route from your current GPS position"
           />
           <CompactMapButton
             icon="close"
@@ -358,6 +469,67 @@ export default function LiveNavigationScreen() {
           />
         </View>
       </View>
+
+      <Modal
+        visible={showPlanModal}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setShowPlanModal(false)}
+      >
+        <View style={styles.planModalBackdrop}>
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            onPress={() => setShowPlanModal(false)}
+            accessibilityLabel="Close written route plan"
+          />
+          <View
+            style={[
+              styles.planModalSheet,
+              {
+                backgroundColor: theme.colors.background,
+                borderTopColor: theme.colors.border,
+              },
+            ]}
+          >
+            <View style={styles.planModalHeader}>
+              <Text
+                style={{
+                  color: theme.colors.textPrimary,
+                  fontSize: theme.typography.subheading,
+                  fontWeight: theme.typography.weightBold,
+                }}
+              >
+                Full Route Instructions
+              </Text>
+              <Pressable
+                onPress={() => setShowPlanModal(false)}
+                accessibilityRole="button"
+                accessibilityLabel="Close route instructions"
+                style={[
+                  styles.planCloseBtn,
+                  { backgroundColor: theme.colors.surfaceMuted },
+                ]}
+              >
+                <Ionicons name="close" size={20} color={theme.colors.textPrimary} />
+              </Pressable>
+            </View>
+            <ScrollView
+              showsVerticalScrollIndicator={false}
+              contentContainerStyle={{ paddingBottom: 24 }}
+            >
+              <WrittenRoutePlan
+                route={route}
+                originLabel={journeyDraft.originLabel}
+                destinationLabel={
+                  journeyDraft.destination?.label || journeyDraft.destinationQuery
+                }
+                activeStepIndex={stepIndex}
+                vibrationEnabled={profile.interfacePrefs.vibrationEnabled}
+              />
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -411,6 +583,12 @@ const styles = StyleSheet.create({
     flex: 2,
     position: 'relative',
   },
+  guideOverlay: {
+    position: 'absolute',
+    right: 12,
+    bottom: 68,
+    zIndex: 8,
+  },
   floatingControlsBar: {
     position: 'absolute',
     left: 12,
@@ -438,5 +616,31 @@ const styles = StyleSheet.create({
   compactBtnText: {
     fontSize: 13,
     fontWeight: '700',
+  },
+  planModalBackdrop: {
+    flex: 1,
+    justifyContent: 'flex-end',
+    backgroundColor: 'rgba(0, 0, 0, 0.35)',
+  },
+  planModalSheet: {
+    maxHeight: '82%',
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    borderTopWidth: 1,
+    paddingHorizontal: 16,
+    paddingTop: 14,
+  },
+  planModalHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 12,
+  },
+  planCloseBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 });

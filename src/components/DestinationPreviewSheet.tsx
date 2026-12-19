@@ -107,8 +107,8 @@ export function DestinationPreviewSheet({
                 },
               ]}
             >
-              <Ionicons name="home-outline" size={16} color={theme.colors.primary} />
-              <Text style={{ color: theme.colors.primary, fontSize: 13, fontWeight: '700' }}>
+              <Ionicons name="home-outline" size={12} color={theme.colors.primary} />
+              <Text style={{ color: theme.colors.primary, fontSize: 11, fontWeight: '700' }}>
                 Home
               </Text>
             </Pressable>
@@ -130,11 +130,11 @@ export function DestinationPreviewSheet({
                 },
               ]}
             >
-              <Ionicons name={item.icon} size={16} color={theme.colors.primary} />
+              <Ionicons name={item.icon} size={12} color={theme.colors.primary} />
               <Text
                 style={{
                   color: theme.colors.textPrimary,
-                  fontSize: 13,
+                  fontSize: 11,
                   fontWeight: '600',
                 }}
               >
@@ -396,14 +396,14 @@ export function DestinationPreviewSheet({
 
 const styles = StyleSheet.create({
   peekSheet: {
-    borderTopLeftRadius: 22,
-    borderTopRightRadius: 22,
-    paddingBottom: 12,
+    borderTopLeftRadius: 16,
+    borderTopRightRadius: 16,
+    paddingBottom: 7,
     shadowColor: '#000',
-    shadowOpacity: 0.14,
-    shadowRadius: 12,
+    shadowOpacity: 0.1,
+    shadowRadius: 8,
     shadowOffset: { width: 0, height: -2 },
-    elevation: 10,
+    elevation: 8,
   },
   expandedSheet: {
     borderTopLeftRadius: 24,
@@ -417,24 +417,24 @@ const styles = StyleSheet.create({
   },
   handleWrap: {
     alignItems: 'center',
-    paddingTop: 9,
-    paddingBottom: 8,
+    paddingTop: 5,
+    paddingBottom: 5,
   },
   handle: {
-    width: 38,
-    height: 4,
+    width: 30,
+    height: 3,
     borderRadius: 2,
   },
   chipRow: {
-    paddingHorizontal: 14,
-    gap: 8,
+    paddingHorizontal: 10,
+    gap: 6,
   },
   quickChip: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 14,
-    paddingVertical: 9,
+    gap: 4,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
     borderRadius: 99,
     borderWidth: 1,
   },

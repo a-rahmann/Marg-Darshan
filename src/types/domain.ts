@@ -1,5 +1,7 @@
 export type LanguageCode = 'EN' | 'HI' | 'TE';
 
+export type GenderOption = 'MALE' | 'FEMALE';
+
 export type AccessibilityRequirementKey =
   | 'VISUAL_IMPAIRMENT'
   | 'HEARING_IMPAIRMENT'
@@ -36,6 +38,7 @@ export interface UserProfile {
   email: string;
   phone: string;
   ageRange?: string;
+  gender?: GenderOption;
   preferredLanguage: LanguageCode;
   accessibilityRequirements: AccessibilityRequirementKey[];
   accessibilityOtherNote?: string;

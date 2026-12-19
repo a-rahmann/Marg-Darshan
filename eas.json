@@ -1,0 +1,28 @@
+{
+  "cli": {
+    "version": ">= 12.5.2"
+  },
+  "build": {
+    "development": {
+      "developmentClient": true,
+      "distribution": "internal",
+      "env": {
+        "EAS_NO_FROZEN_LOCKFILE": "1"
+      }
+    },
+    "preview": {
+      "distribution": "internal",
+      "android": {
+        "buildType": "apk"
+      },
+      "env": {
+        "EAS_NO_FROZEN_LOCKFILE": "1"
+      }
+    },
+    "production": {
+      "env": {
+        "EAS_NO_FROZEN_LOCKFILE": "1"
+      }
+    }
+  }
+}

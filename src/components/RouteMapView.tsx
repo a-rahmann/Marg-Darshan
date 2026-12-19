@@ -219,13 +219,13 @@ export function RouteMapView({
   if (!mapLibre || !mapStyleUrl) {
     const activePos = userLocation ?? origin;
     const reasonText = !mapLibre
-      ? 'MapLibre native map tiles require an Expo Development Build (Expo Go fallback active).'
+      ? 'Amazon Location Map tiles use MapLibre Native, which requires an Expo Development Build (Expo Go fallback active).'
       : `Add EXPO_PUBLIC_AWS_LOCATION_API_KEY in .env.local to load Amazon Location Maps (${awsRegion}).`;
 
     return (
       <View
         accessible
-        accessibilityLabel="Map preview fallback"
+        accessibilityLabel="Amazon Location Map fallback"
         style={[
           styles.container,
           fillParent ? styles.fillParent : { minHeight: height },

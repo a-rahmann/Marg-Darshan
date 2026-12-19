@@ -7,11 +7,20 @@ import { RouteMapView } from '../../components/RouteMapView';
 import { ProfileSidebar } from '../../components/ProfileSidebar';
 import { DestinationSearchSheet } from '../../components/DestinationSearchSheet';
 import { DestinationPreviewSheet } from '../../components/DestinationPreviewSheet';
+import { GuideAvatar } from '../../components/GuideAvatar';
 import { useAppTheme } from '../../theme/ThemeContext';
 import { useAppState } from '../../context/AppContext';
 import { LatLng, PlaceCandidate } from '../../types/domain';
-import { getCurrentCoordinatesOnDevice } from '../../services/mapping/mappingProvider';
+import {
+  getCurrentCoordinatesOnDevice,
+  getMappingProvider,
+} from '../../services/mapping/mappingProvider';
+import { reverseGeocodeWithAwsApiKey } from '../../services/aws/amazonLocationClient';
 import { triggerNavigationHaptic } from '../../services/navigation/haptics';
+import {
+  GUIDE_POSE_ORDER,
+  inferGuidePose,
+} from '../../services/navigation/guidePose';
 
 export default function HomeDashboardScreen() {
   const theme = useAppTheme();
@@ -19,6 +28,7 @@ export default function HomeDashboardScreen() {
   const {
     profile,
     favoritePlaces,
+    navigationState,
     toggleFavoritePlace,
     addRecentDestination,
     updateJourneyDraft,
@@ -26,14 +36,16 @@ export default function HomeDashboardScreen() {
 
   const [userCoords, setUserCoords] = useState<LatLng | null>(null);
   const [selectedPlace, setSelectedPlace] = useState<PlaceCandidate | null>(null);
+  const [previewPolyline, setPreviewPolyline] = useState<LatLng[] | undefined>(undefined);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchInitialQuery, setSearchInitialQuery] = useState('');
   const [followUser, setFollowUser] = useState(false);
+  const [previewPoseIdx, setPreviewPoseIdx] = useState(0);
 
   useEffect(() => {
     let active = true;
-    void getCurrentCoordinatesOnDevice().then((coords) => {
+    void getCurrentCoordinatesOnDevice(true).then((coords) => {
       if (active && coords) {
         setUserCoords(coords);
       }
@@ -42,6 +54,32 @@ export default function HomeDashboardScreen() {
       active = false;
     };
   }, []);
+
+  useEffect(() => {
+    if (!selectedPlace) return;
+    let active = true;
+    void (async () => {
+      const origin = userCoords ?? (await getCurrentCoordinatesOnDevice(false));
+      if (!origin || !active) return;
+      if (!userCoords) setUserCoords(origin);
+      const res = await getMappingProvider().computeRoutes({
+        originText: 'Current Location',
+        destinationText: selectedPlace.label,
+        originLat: origin.latitude,
+        originLng: origin.longitude,
+        destinationLat: selectedPlace.latitude,
+        destinationLng: selectedPlace.longitude,
+        transportMode: 'WALK',
+        preferLessWalking: profile.mobility.preferLessWalking,
+      });
+      if (active && res.routes[0]?.polylinePoints?.length) {
+        setPreviewPolyline(res.routes[0].polylinePoints);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [selectedPlace, userCoords, profile.mobility.preferLessWalking]);
 
   const homePlace: PlaceCandidate | null = profile.personal.homeAddress
     ? {
@@ -60,8 +98,14 @@ export default function HomeDashboardScreen() {
     setSearchOpen(true);
   };
 
+  const clearSelectedPlace = () => {
+    setSelectedPlace(null);
+    setPreviewPolyline(undefined);
+  };
+
   const handleSelectPlace = (place: PlaceCandidate) => {
     setFollowUser(false);
+    setPreviewPolyline(undefined);
     setSelectedPlace(place);
     void addRecentDestination(place);
   };
@@ -69,6 +113,9 @@ export default function HomeDashboardScreen() {
   const handlePlanRoute = (place: PlaceCandidate) => {
     void triggerNavigationHaptic('SELECTION', profile.interfacePrefs.vibrationEnabled);
     updateJourneyDraft({
+      originLabel: 'Current Location',
+      originLat: userCoords?.latitude,
+      originLng: userCoords?.longitude,
       destination: place,
       destinationQuery: place.label,
     });
@@ -78,7 +125,7 @@ export default function HomeDashboardScreen() {
   const handleMapTap = (coord: LatLng) => {
     const pinned: PlaceCandidate = {
       id: `pin-${coord.latitude.toFixed(4)}-${coord.longitude.toFixed(4)}`,
-      label: 'Dropped Pin',
+      label: 'Pinned Location',
       address: `${coord.latitude.toFixed(5)}, ${coord.longitude.toFixed(5)}`,
       latitude: coord.latitude,
       longitude: coord.longitude,
@@ -86,11 +133,16 @@ export default function HomeDashboardScreen() {
     };
     setFollowUser(false);
     setSelectedPlace(pinned);
+    void reverseGeocodeWithAwsApiKey(coord).then((resolved) => {
+      if (resolved) {
+        setSelectedPlace((prev) => (prev?.id === pinned.id ? resolved : prev));
+      }
+    });
   };
 
   const handleRecenter = async () => {
     void triggerNavigationHaptic('SELECTION', profile.interfacePrefs.vibrationEnabled);
-    const coords = await getCurrentCoordinatesOnDevice();
+    const coords = await getCurrentCoordinatesOnDevice(true);
     if (coords) {
       setUserCoords(coords);
       setFollowUser(true);
@@ -122,6 +174,23 @@ export default function HomeDashboardScreen() {
     borderWidth: theme.highContrast ? 2 : 1,
   };
 
+  const activeGuidePose = navigationState.isNavigating
+    ? inferGuidePose(navigationState.currentInstruction, {
+        isArrived:
+          navigationState.totalSteps > 0 &&
+          navigationState.stepIndex >= navigationState.totalSteps - 1,
+      })
+    : GUIDE_POSE_ORDER[previewPoseIdx];
+
+  const handleGuidePress = () => {
+    void triggerNavigationHaptic('SELECTION', profile.interfacePrefs.vibrationEnabled);
+    if (navigationState.isNavigating) {
+      router.push('/journey/navigate');
+      return;
+    }
+    setPreviewPoseIdx((prev) => (prev + 1) % GUIDE_POSE_ORDER.length);
+  };
+
   return (
     <View style={[styles.root, { backgroundColor: theme.colors.background }]}>
       {/* Full-bleed background map */}
@@ -132,6 +201,7 @@ export default function HomeDashboardScreen() {
           showsUserLocation
           followUser={followUser}
           userLocation={userCoords ?? undefined}
+          origin={selectedPlace && userCoords ? userCoords : undefined}
           destination={
             selectedPlace
               ? {
@@ -140,6 +210,7 @@ export default function HomeDashboardScreen() {
                 }
               : undefined
           }
+          polylinePoints={previewPolyline}
           onSelectCoordinate={handleMapTap}
         />
       </View>
@@ -213,7 +284,7 @@ export default function HomeDashboardScreen() {
           </Text>
           {selectedPlace ? (
             <Pressable
-              onPress={() => setSelectedPlace(null)}
+              onPress={clearSelectedPlace}
               accessibilityRole="button"
               accessibilityLabel="Clear destination"
               hitSlop={8}
@@ -237,9 +308,9 @@ export default function HomeDashboardScreen() {
         </Pressable>
       </View>
 
-      {/* Bottom stack: floating GPS recenter button + destination preview/images sheet */}
+      {/* Bottom stack: floating GPS recenter (left) + 3D Guide Avatar (right) + destination sheet */}
       <View pointerEvents="box-none" style={styles.bottomStack}>
-        <View pointerEvents="box-none" style={styles.recenterRow}>
+        <View pointerEvents="box-none" style={styles.floatingAboveSheetRow}>
           <Pressable
             onPress={() => void handleRecenter()}
             accessibilityRole="button"
@@ -252,6 +323,13 @@ export default function HomeDashboardScreen() {
           >
             <Ionicons name="locate" size={21} color={theme.colors.primary} />
           </Pressable>
+
+          <GuideAvatar
+            gender={profile.personal.gender ?? 'MALE'}
+            pose={activeGuidePose}
+            size={112}
+            onPress={handleGuidePress}
+          />
         </View>
 
         <DestinationPreviewSheet
@@ -264,7 +342,7 @@ export default function HomeDashboardScreen() {
           }}
           onToggleFavorite={(place) => void toggleFavoritePlace(place)}
           onPlanRoute={handlePlanRoute}
-          onClearPlace={() => setSelectedPlace(null)}
+          onClearPlace={clearSelectedPlace}
         />
       </View>
 
@@ -343,10 +421,12 @@ const styles = StyleSheet.create({
     bottom: 0,
     zIndex: 9,
   },
-  recenterRow: {
+  floatingAboveSheetRow: {
+    flexDirection: 'row',
     alignItems: 'flex-end',
+    justifyContent: 'space-between',
     paddingHorizontal: 14,
-    paddingBottom: 10,
+    paddingBottom: 6,
   },
   recenterCircleBtn: {
     width: 44,

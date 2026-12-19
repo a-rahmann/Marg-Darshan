@@ -4,6 +4,7 @@ import {
   ActiveNavigationState,
   EmergencyContact,
   FullUserProfile,
+  GenderOption,
   HomeAddress,
   InterfacePreferences,
   MobilityPreferences,
@@ -103,7 +104,12 @@ interface AppContextValue {
   navigationState: ActiveNavigationState;
   latestComputedRoutes: RouteOption[];
   signIn: (email: string, password: string) => Promise<SignInFlowResult>;
-  signUp: (email: string, password: string, fullName: string) => Promise<SignUpFlowResult>;
+  signUp: (
+    email: string,
+    password: string,
+    fullName: string,
+    gender?: GenderOption
+  ) => Promise<SignUpFlowResult>;
   confirmSignUp: (email: string, code: string, password?: string) => Promise<void>;
   resendSignUpCode: (email: string) => Promise<void>;
   requestPasswordReset: (
@@ -287,12 +293,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return result;
   };
 
-  const signUp = async (email: string, password: string, fullName: string) => {
+  const signUp = async (
+    email: string,
+    password: string,
+    fullName: string,
+    gender?: GenderOption
+  ) => {
     const result = await authSignUp(email, password, fullName);
     if (result.status === 'SIGNED_IN') {
       setSession(result.session);
       const fresh = createEmptyProfile(result.session.userId, result.session.email);
       fresh.personal.fullName = fullName.trim();
+      if (gender) fresh.personal.gender = gender;
       setProfile(fresh);
       await saveStoredProfile(fresh);
     }

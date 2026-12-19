@@ -5,6 +5,7 @@ import { ScreenContainer } from '../../components/ScreenContainer';
 import { AccessibleButton } from '../../components/AccessibleButton';
 import { StatusBadge } from '../../components/StatusBadge';
 import { RouteMapView } from '../../components/RouteMapView';
+import { WrittenRoutePlan } from '../../components/WrittenRoutePlan';
 import { useAppTheme } from '../../theme/ThemeContext';
 import { useAppState } from '../../context/AppContext';
 import { getDevFallbackWeather } from '../../services/mapping/devFallbackProvider';
@@ -348,6 +349,27 @@ export default function RouteComparisonScreen() {
               >
                 {excluded ? `Filtered out: ${exclusionReason}` : `Why: ${route.recommendationReason}`}
               </Text>
+
+              {focusedRoute?.id === route.id ? (
+                <View style={{ marginTop: theme.spacing.md }}>
+                  <WrittenRoutePlan
+                    route={route}
+                    originLabel={journeyDraft.originLabel}
+                    destinationLabel={destinationLabel}
+                    vibrationEnabled={profile.interfacePrefs.vibrationEnabled}
+                  />
+                </View>
+              ) : (
+                <Text
+                  style={{
+                    color: theme.colors.textSecondary,
+                    fontSize: theme.typography.caption - 1,
+                    marginTop: 8,
+                  }}
+                >
+                  Tap this route to view the written step-by-step plan ({route.steps.length} steps)
+                </Text>
+              )}
 
               {!excluded ? (
                 <View style={{ marginTop: theme.spacing.md }}>

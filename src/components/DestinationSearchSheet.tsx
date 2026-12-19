@@ -368,8 +368,8 @@ function DestinationSearchSheetContent({
                       },
                     ]}
                   >
-                    <Ionicons name="home-outline" size={15} color={theme.colors.primary} />
-                    <Text style={{ color: theme.colors.primary, fontSize: 13, fontWeight: '600' }}>
+                    <Ionicons name="home-outline" size={12} color={theme.colors.primary} />
+                    <Text style={{ color: theme.colors.primary, fontSize: 11, fontWeight: '600' }}>
                       Home
                     </Text>
                   </Pressable>
@@ -392,10 +392,10 @@ function DestinationSearchSheetContent({
                   >
                     <Ionicons
                       name={iconForCategory(cat)}
-                      size={15}
+                      size={12}
                       color={theme.colors.textPrimary}
                     />
-                    <Text style={{ color: theme.colors.textPrimary, fontSize: 13, fontWeight: '600' }}>
+                    <Text style={{ color: theme.colors.textPrimary, fontSize: 11, fontWeight: '600' }}>
                       {cat}
                     </Text>
                   </Pressable>
@@ -413,8 +413,8 @@ function DestinationSearchSheetContent({
                     },
                   ]}
                 >
-                  <Ionicons name="options-outline" size={15} color={theme.colors.primary} />
-                  <Text style={{ color: theme.colors.primary, fontSize: 13, fontWeight: '600' }}>
+                  <Ionicons name="options-outline" size={12} color={theme.colors.primary} />
+                  <Text style={{ color: theme.colors.primary, fontSize: 11, fontWeight: '600' }}>
                     Full Planner
                   </Text>
                 </Pressable>
@@ -578,16 +578,16 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
   },
   shortcutRow: {
-    paddingHorizontal: 16,
-    paddingBottom: 12,
-    gap: 8,
+    paddingHorizontal: 14,
+    paddingBottom: 8,
+    gap: 6,
   },
   shortcutChip: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
+    gap: 4,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
     borderRadius: 99,
     borderWidth: 1,
   },

@@ -5,14 +5,17 @@ import { ScreenContainer } from '../../components/ScreenContainer';
 import { AccessibleInput } from '../../components/AccessibleInput';
 import { AccessibleButton } from '../../components/AccessibleButton';
 import { StatusBadge } from '../../components/StatusBadge';
+import { GenderGuidePicker } from '../../components/GenderGuidePicker';
 import { useAppTheme } from '../../theme/ThemeContext';
 import { useAppState } from '../../context/AppContext';
+import { GenderOption } from '../../types/domain';
 import { en } from '../../i18n/en';
 
 export default function SignupScreen() {
   const theme = useAppTheme();
   const { authMode, signUp, confirmSignUp, resendSignUpCode } = useAppState();
   const [fullName, setFullName] = useState('');
+  const [gender, setGender] = useState<GenderOption>('MALE');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [code, setCode] = useState('');
@@ -38,7 +41,7 @@ export default function SignupScreen() {
     setInfo('');
     setLoading(true);
     try {
-      const res = await signUp(email, password, fullName);
+      const res = await signUp(email, password, fullName, gender);
       if (res.status === 'NEEDS_CONFIRMATION') {
         setAwaitingCode(true);
         setInfo(`Verification code sent to ${res.email}.`);
@@ -115,6 +118,11 @@ export default function SignupScreen() {
             value={fullName}
             onChangeText={setFullName}
             placeholder="e.g., Asha Rao"
+          />
+          <GenderGuidePicker
+            value={gender}
+            onChange={setGender}
+            title="Gender (selects your 3D guide)"
           />
           <AccessibleInput
             label={en.auth.emailLabel}
