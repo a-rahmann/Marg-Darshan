@@ -2,6 +2,7 @@
   "expo": {
     "name": "Margdarshan",
     "slug": "margdarshan",
+    "owner": "jaspreet99s-team",
     "scheme": "margdarshan",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -47,7 +48,15 @@
       ],
       "expo-notifications",
       "expo-font",
-      "@maplibre/maplibre-react-native"
+      "expo-dev-client",
+      [
+        "@maplibre/maplibre-react-native",
+        {
+          "android": {
+            "locationEngine": "default"
+          }
+        }
+      ]
     ],
     "extra": {
       "router": {
@@ -56,7 +65,7 @@
         }
       },
       "eas": {
-        "projectId": "190f440d-f473-4965-8384-937d42c62fc0"
+        "projectId": "3d6f2fca-22fc-437a-8da3-9e7bcfa04b2d"
       }
     }
   }

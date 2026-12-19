@@ -18,8 +18,13 @@ import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { useAppTheme } from '../theme/ThemeContext';
 import { useAppState } from '../context/AppContext';
-import { PlaceCandidate } from '../types/domain';
-import { getMappingProvider } from '../services/mapping/mappingProvider';
+import { PlaceCandidate, TransitFilterType } from '../types/domain';
+import {
+  fetchNearbyTransitStops,
+  getCurrentCoordinatesOnDevice,
+  getMappingProvider,
+} from '../services/mapping/mappingProvider';
+import { shareLocation } from '../services/mapping/shareLocation';
 import { triggerNavigationHaptic } from '../services/navigation/haptics';
 
 interface DestinationSearchSheetProps {
@@ -33,12 +38,27 @@ const SHEET_HEIGHT = Math.round(Dimensions.get('window').height * 0.88);
 
 function iconForCategory(category?: string): keyof typeof Ionicons.glyphMap {
   const c = category?.toLowerCase() ?? '';
+  if (c.includes('bus')) return 'bus-outline';
+  if (c.includes('metro') || c.includes('subway') || c.includes('commuter')) {
+    return 'subway-outline';
+  }
+  if (c.includes('rail') || c.includes('train') || c.includes('transit') || c.includes('station')) {
+    return 'train-outline';
+  }
   if (c.includes('cafe') || c.includes('coffee')) return 'cafe-outline';
   if (c.includes('hospital') || c.includes('clinic')) return 'medkit-outline';
-  if (c.includes('transit') || c.includes('station')) return 'train-outline';
   if (c.includes('park')) return 'leaf-outline';
-  if (c.includes('favorite')) return 'heart-outline';
+  if (c.includes('favorite') || c.includes('saved')) return 'bookmark-outline';
   return 'location-outline';
+}
+
+function getTransitFilterForQuery(raw: string): TransitFilterType | null {
+  const q = raw.trim().toLowerCase();
+  if (q === 'bus stop' || q === 'bus stops' || q === 'bus') return 'BUS';
+  if (q === 'metro station' || q === 'metro') return 'METRO';
+  if (q === 'railway station' || q === 'railway' || q === 'train station') return 'RAIL';
+  if (q === 'transit' || q === 'public transport') return 'ALL';
+  return null;
 }
 
 export function DestinationSearchSheet(props: DestinationSearchSheetProps) {
@@ -68,29 +88,84 @@ function DestinationSearchSheetContent({
   const [slideAnim] = useState(() => new Animated.Value(SHEET_HEIGHT));
   const [backdropAnim] = useState(() => new Animated.Value(0));
   const inputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
+  const searchReqIdRef = useRef(0);
+  const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const runSearch = async (text: string) => {
-    setSearching(true);
-    try {
-      const res = await getMappingProvider().searchPlaces(text);
-      setResults(res.places);
-      setNotice(res.notice);
-    } finally {
-      setSearching(false);
+  const runSearch = async (text: string, immediate = false) => {
+    if (debounceTimerRef.current) {
+      clearTimeout(debounceTimerRef.current);
+      debounceTimerRef.current = null;
     }
+
+    const execute = async () => {
+      const reqId = ++searchReqIdRef.current;
+      setSearching(true);
+      try {
+        const provider = getMappingProvider();
+        const transitFilter = getTransitFilterForQuery(text);
+        let res;
+        if (transitFilter) {
+          const near = await getCurrentCoordinatesOnDevice(false);
+          res = await fetchNearbyTransitStops(
+            near ?? { latitude: 17.385, longitude: 78.4867 },
+            transitFilter,
+            3500
+          );
+          if (res.places.length === 0) {
+            res = await provider.searchPlaces(text);
+          }
+        } else {
+          res =
+            text.trim().length > 0 && !immediate
+              ? await provider.suggestPlaces(text)
+              : await provider.searchPlaces(text);
+        }
+        if (reqId !== searchReqIdRef.current) return;
+        setResults(res.places);
+        setNotice(res.notice);
+      } finally {
+        if (reqId === searchReqIdRef.current) {
+          setSearching(false);
+        }
+      }
+    };
+
+    if (immediate || text.trim().length === 0) {
+      await execute();
+      return;
+    }
+
+    setSearching(true);
+    debounceTimerRef.current = setTimeout(() => {
+      void execute();
+    }, 250);
   };
 
   useEffect(() => {
     let active = true;
-    void getMappingProvider()
-      .searchPlaces(initialQuery)
+    const reqId = ++searchReqIdRef.current;
+    const loadInitial = async () => {
+      const transitFilter = getTransitFilterForQuery(initialQuery);
+      if (transitFilter) {
+        const near = await getCurrentCoordinatesOnDevice(false);
+        return fetchNearbyTransitStops(
+          near ?? { latitude: 17.385, longitude: 78.4867 },
+          transitFilter,
+          3500
+        );
+      }
+      return initialQuery.trim().length > 0
+        ? getMappingProvider().suggestPlaces(initialQuery)
+        : getMappingProvider().searchPlaces(initialQuery);
+    };
+    void loadInitial()
       .then((res) => {
-        if (!active) return;
+        if (!active || reqId !== searchReqIdRef.current) return;
         setResults(res.places);
         setNotice(res.notice);
       })
       .finally(() => {
-        if (active) setSearching(false);
+        if (active && reqId === searchReqIdRef.current) setSearching(false);
       });
 
     Animated.parallel([
@@ -112,6 +187,9 @@ function DestinationSearchSheetContent({
 
     return () => {
       active = false;
+      if (debounceTimerRef.current) {
+        clearTimeout(debounceTimerRef.current);
+      }
     };
   }, [initialQuery, slideAnim, backdropAnim]);
 
@@ -222,20 +300,35 @@ function DestinationSearchSheetContent({
             }}
           >
             {place.category ? `${place.category} • ` : ''}
+            {place.distanceMeters != null
+              ? `${place.distanceMeters < 1000 ? `${place.distanceMeters} m` : `${(place.distanceMeters / 1000).toFixed(1)} km`} • `
+              : ''}
             {place.address}
           </Text>
         </View>
       </Pressable>
       <Pressable
+        onPress={() => void shareLocation(place)}
+        accessibilityRole="button"
+        accessibilityLabel={`Share ${place.label}`}
+        style={styles.heartBtn}
+      >
+        <Ionicons
+          name="share-social-outline"
+          size={18}
+          color={theme.colors.textSecondary}
+        />
+      </Pressable>
+      <Pressable
         onPress={() => void toggleFavoritePlace(place)}
         accessibilityRole="button"
         accessibilityLabel={
-          isFavorite(place.id) ? 'Remove from favorites' : 'Save to favorites'
+          isFavorite(place.id) ? 'Remove from saved locations' : 'Save location'
         }
         style={styles.heartBtn}
       >
         <Ionicons
-          name={isFavorite(place.id) ? 'heart' : 'heart-outline'}
+          name={isFavorite(place.id) ? 'bookmark' : 'bookmark-outline'}
           size={20}
           color={isFavorite(place.id) ? theme.colors.primary : theme.colors.textSecondary}
         />
@@ -335,7 +428,7 @@ function DestinationSearchSheetContent({
                     <Pressable
                       onPress={() => {
                         setQuery('');
-                        void runSearch('');
+                        void runSearch('', true);
                       }}
                       accessibilityRole="button"
                       accessibilityLabel="Clear search"
@@ -374,13 +467,24 @@ function DestinationSearchSheetContent({
                     </Text>
                   </Pressable>
                 ) : null}
-                {['Cafes', 'Hospitals', 'Transit', 'Parks'].map((cat) => (
+                {['Bus Stops', 'Metro', 'Railway', 'Hospitals', 'Cafes', 'Parks'].map((cat) => (
                   <Pressable
                     key={cat}
                     onPress={() => {
-                      const searchKey = cat === 'Cafes' ? 'cafe' : cat === 'Hospitals' ? 'hospital' : cat === 'Transit' ? 'transit' : 'park';
+                      const searchKey =
+                        cat === 'Bus Stops'
+                          ? 'bus stop'
+                          : cat === 'Metro'
+                            ? 'metro station'
+                            : cat === 'Railway'
+                              ? 'railway station'
+                              : cat === 'Hospitals'
+                                ? 'hospital'
+                                : cat === 'Cafes'
+                                  ? 'cafe'
+                                  : 'park';
                       setQuery(cat);
-                      void runSearch(searchKey);
+                      void runSearch(searchKey, true);
                     }}
                     style={[
                       styles.shortcutChip,
@@ -462,6 +566,31 @@ function DestinationSearchSheetContent({
                   </View>
                 ) : null}
 
+                {query.trim().length > 0 && favoritePlaces.length > 0 ? (
+                  (() => {
+                    const lower = query.trim().toLowerCase();
+                    const matchingSaved = favoritePlaces.filter(
+                      (f) =>
+                        f.label.toLowerCase().includes(lower) ||
+                        f.address.toLowerCase().includes(lower)
+                    );
+                    if (matchingSaved.length === 0) return null;
+                    return (
+                      <View style={styles.section}>
+                        <Text
+                          style={[
+                            styles.sectionTitle,
+                            { color: theme.colors.textSecondary },
+                          ]}
+                        >
+                          Saved Locations
+                        </Text>
+                        {matchingSaved.map((p) => renderPlaceRow(p, false))}
+                      </View>
+                    );
+                  })()
+                ) : null}
+
                 {query.trim().length === 0 && favoritePlaces.length > 0 ? (
                   <View style={styles.section}>
                     <Text
@@ -470,7 +599,7 @@ function DestinationSearchSheetContent({
                         { color: theme.colors.textSecondary },
                       ]}
                     >
-                      Favorites
+                      Saved Locations
                     </Text>
                     {favoritePlaces.map((p) => renderPlaceRow(p, false))}
                   </View>
@@ -484,7 +613,7 @@ function DestinationSearchSheetContent({
                         { color: theme.colors.textSecondary },
                       ]}
                     >
-                      {query.trim() ? 'Matching Places' : 'Explore Places'}
+                      {query.trim() ? 'Suggestions' : 'Explore Places'}
                     </Text>
                     {searching ? (
                       <ActivityIndicator size="small" color={theme.colors.primary} />

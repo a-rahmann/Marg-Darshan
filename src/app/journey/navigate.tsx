@@ -16,6 +16,7 @@ import { useAppState } from '../../context/AppContext';
 import { triggerNavigationHaptic } from '../../services/navigation/haptics';
 import { inferGuidePose } from '../../services/navigation/guidePose';
 import { getMappingProvider } from '../../services/mapping/mappingProvider';
+import { shareLocation } from '../../services/mapping/shareLocation';
 import { getSpeechLocale } from '../../i18n';
 import { LatLng } from '../../types/domain';
 
@@ -364,6 +365,27 @@ export default function LiveNavigationScreen() {
             {route.isDevelopmentFallback ? (
               <StatusBadge label="Sample" tone="warning" />
             ) : null}
+            {destinationCoord ? (
+              <Pressable
+                onPress={() =>
+                  void shareLocation({
+                    label: journeyDraft.destination?.label || journeyDraft.destinationQuery || 'Destination',
+                    address: journeyDraft.destination?.address || '',
+                    latitude: destinationCoord.latitude,
+                    longitude: destinationCoord.longitude,
+                  })
+                }
+                accessibilityRole="button"
+                accessibilityLabel="Share destination location"
+                style={styles.voiceIconBtn}
+              >
+                <Ionicons
+                  name="share-social-outline"
+                  size={20}
+                  color={theme.colors.primaryText}
+                />
+              </Pressable>
+            ) : null}
             <Pressable
               onPress={() => announceStep(currentStep.instruction)}
               accessibilityRole="button"
@@ -414,6 +436,8 @@ export default function LiveNavigationScreen() {
           fillParent
           followUser
           showsUserLocation
+          showRecenterButton
+          showLayersButton
           userLocation={userGps}
           origin={originCoord}
           destination={destinationCoord}

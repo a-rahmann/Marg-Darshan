@@ -9,6 +9,7 @@ import { ChoiceGroup, ChoiceItem } from '../../components/ChoiceGroup';
 import { StatusBadge } from '../../components/StatusBadge';
 import { useAppTheme } from '../../theme/ThemeContext';
 import { useAppState } from '../../context/AppContext';
+import { reverseGeocodePlace } from '../../services/mapping/mappingProvider';
 import { ReportCategory } from '../../types/domain';
 
 const REPORT_CATEGORIES: ChoiceItem<ReportCategory>[] = [
@@ -43,14 +44,14 @@ export default function SubmitReportScreen() {
       const pos = await Location.getCurrentPositionAsync({
         accuracy: Location.Accuracy.Balanced,
       });
-      setCoords({
+      const coordsObj = {
         latitude: pos.coords.latitude,
         longitude: pos.coords.longitude,
-      });
+      };
+      setCoords(coordsObj);
       if (!locationLabel.trim()) {
-        setLocationLabel(
-          `GPS (${pos.coords.latitude.toFixed(4)}, ${pos.coords.longitude.toFixed(4)})`
-        );
+        const resolved = await reverseGeocodePlace(coordsObj, 'Captured Location');
+        setLocationLabel(resolved.label || resolved.address);
       }
     } finally {
       setLocLoading(false);

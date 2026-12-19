@@ -15,9 +15,12 @@ interface DestinationPreviewSheetProps {
   place: PlaceCandidate | null;
   isFavorite: boolean;
   hasHomeAddress: boolean;
+  savedPlaces?: PlaceCandidate[];
   onQuickChipPress: (query: string) => void;
   onHomePress: () => void;
+  onSelectSavedPlace?: (place: PlaceCandidate) => void;
   onToggleFavorite: (place: PlaceCandidate) => void;
+  onSharePlace?: (place: PlaceCandidate) => void;
   onPlanRoute: (place: PlaceCandidate) => void;
   onClearPlace: () => void;
 }
@@ -41,7 +44,14 @@ function getPreviewSlots(category?: string): {
       { icon: 'business-outline', label: 'Building View' },
     ];
   }
-  if (c.includes('transit') || c.includes('station')) {
+  if (c.includes('bus')) {
+    return [
+      { icon: 'bus-outline', label: 'Bus Bay' },
+      { icon: 'accessibility-outline', label: 'Kerb & Boarding' },
+      { icon: 'map-outline', label: 'Nearby Area' },
+    ];
+  }
+  if (c.includes('metro') || c.includes('rail') || c.includes('transit') || c.includes('station')) {
     return [
       { icon: 'train-outline', label: 'Platform Access' },
       { icon: 'accessibility-outline', label: 'Lift / Ramp' },
@@ -66,9 +76,12 @@ export function DestinationPreviewSheet({
   place,
   isFavorite,
   hasHomeAddress,
+  savedPlaces = [],
   onQuickChipPress,
   onHomePress,
+  onSelectSavedPlace,
   onToggleFavorite,
+  onSharePlace,
   onPlanRoute,
   onClearPlace,
 }: DestinationPreviewSheetProps) {
@@ -113,10 +126,38 @@ export function DestinationPreviewSheet({
               </Text>
             </Pressable>
           ) : null}
+          {savedPlaces.slice(0, 3).map((saved) => (
+            <Pressable
+              key={saved.id}
+              onPress={() => onSelectSavedPlace?.(saved)}
+              style={[
+                styles.quickChip,
+                {
+                  backgroundColor: theme.colors.accentSurface,
+                  borderColor: theme.colors.primary,
+                },
+              ]}
+            >
+              <Ionicons name="bookmark" size={11} color={theme.colors.primary} />
+              <Text
+                numberOfLines={1}
+                style={{
+                  color: theme.colors.primary,
+                  fontSize: 11,
+                  fontWeight: '700',
+                  maxWidth: 96,
+                }}
+              >
+                {saved.label}
+              </Text>
+            </Pressable>
+          ))}
           {[
-            { label: 'Cafes', query: 'cafe', icon: 'cafe-outline' as const },
+            { label: 'Bus Stops', query: 'bus stop', icon: 'bus-outline' as const },
+            { label: 'Metro', query: 'metro station', icon: 'subway-outline' as const },
+            { label: 'Railway', query: 'railway station', icon: 'train-outline' as const },
             { label: 'Hospitals', query: 'hospital', icon: 'medkit-outline' as const },
-            { label: 'Transit', query: 'transit', icon: 'train-outline' as const },
+            { label: 'Cafes', query: 'cafe', icon: 'cafe-outline' as const },
             { label: 'Parks', query: 'park', icon: 'leaf-outline' as const },
           ].map((item) => (
             <Pressable
@@ -362,7 +403,7 @@ export function DestinationPreviewSheet({
         <Pressable
           onPress={() => onToggleFavorite(place)}
           accessibilityRole="button"
-          accessibilityLabel={isFavorite ? 'Saved to favorites' : 'Save place'}
+          accessibilityLabel={isFavorite ? 'Remove from saved locations' : 'Save location'}
           style={({ pressed }) => [
             styles.secondaryBtn,
             {
@@ -389,6 +430,37 @@ export function DestinationPreviewSheet({
             {isFavorite ? 'Saved' : 'Save'}
           </Text>
         </Pressable>
+
+        {onSharePlace ? (
+          <Pressable
+            onPress={() => onSharePlace(place)}
+            accessibilityRole="button"
+            accessibilityLabel={`Share ${place.label}`}
+            style={({ pressed }) => [
+              styles.secondaryBtn,
+              {
+                backgroundColor: theme.colors.surface,
+                borderColor: theme.colors.border,
+                opacity: pressed ? 0.88 : 1,
+              },
+            ]}
+          >
+            <Ionicons
+              name="share-social-outline"
+              size={18}
+              color={theme.colors.textPrimary}
+            />
+            <Text
+              style={{
+                color: theme.colors.textPrimary,
+                fontSize: theme.typography.body,
+                fontWeight: '600',
+              }}
+            >
+              Share
+            </Text>
+          </Pressable>
+        ) : null}
       </View>
     </View>
   );
@@ -491,25 +563,28 @@ const styles = StyleSheet.create({
   },
   actionRow: {
     flexDirection: 'row',
-    gap: 10,
+    flexWrap: 'wrap',
+    gap: 8,
     paddingHorizontal: 16,
     marginTop: 12,
   },
   primaryBtn: {
-    flex: 1.4,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    minHeight: 46,
-    borderRadius: 99,
-  },
-  secondaryBtn: {
-    flex: 1,
+    flexGrow: 1.3,
+    flexBasis: 118,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
+    minHeight: 46,
+    borderRadius: 99,
+  },
+  secondaryBtn: {
+    flexGrow: 1,
+    flexBasis: 86,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
     minHeight: 46,
     borderRadius: 99,
     borderWidth: 1,

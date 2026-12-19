@@ -3,6 +3,7 @@ import {
   PlaceCandidate,
   RouteOption,
   RouteStep,
+  TransitFilterType,
   TransportMode,
 } from '../../types/domain';
 
@@ -13,16 +14,38 @@ interface GeoPlacesCategory {
   Primary?: boolean;
 }
 
+interface GeoPlacesAddress {
+  Label?: string;
+  Building?: string;
+  Street?: string;
+  SubDistrict?: string;
+  District?: string;
+  Locality?: string;
+  Region?: { Name?: string };
+  PostalCode?: string;
+}
+
 interface GeoPlacesItem {
   PlaceId?: string;
   Title?: string;
-  Address?: { Label?: string };
+  Address?: GeoPlacesAddress;
   Position?: [number, number]; // [lng, lat]
+  Distance?: number;
   Categories?: GeoPlacesCategory[];
 }
 
 interface GeoPlacesSearchResponse {
   ResultItems?: GeoPlacesItem[];
+}
+
+export interface GeoPlacesSuggestItem {
+  Title?: string;
+  SuggestResultItemType?: string;
+  Place?: GeoPlacesItem;
+}
+
+interface GeoPlacesSuggestResponse {
+  ResultItems?: GeoPlacesSuggestItem[];
 }
 
 interface GeoRoutesStep {
@@ -43,6 +66,9 @@ interface GeoRoutesLegDetails {
       Distance?: number;
       Duration?: number;
     };
+    TravelOnly?: {
+      Duration?: number;
+    };
   };
   TravelSteps?: GeoRoutesStep[];
 }
@@ -56,6 +82,10 @@ interface GeoRoutesLeg {
 }
 
 interface GeoRoutesRoute {
+  Summary?: {
+    Distance?: number;
+    Duration?: number;
+  };
   Legs?: GeoRoutesLeg[];
 }
 
@@ -76,7 +106,11 @@ export function isAmazonLocationKeyConfigured(): boolean {
   return getAwsLocationConfig().apiKey.length > 0;
 }
 
-async function postJson<T>(url: string, body: unknown): Promise<T | null> {
+type PostResult<T> =
+  | { ok: true; data: T }
+  | { ok: false; status: number; errorMessage: string };
+
+async function postJson<T>(url: string, body: unknown): Promise<PostResult<T>> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
   try {
@@ -89,10 +123,23 @@ async function postJson<T>(url: string, body: unknown): Promise<T | null> {
       body: JSON.stringify(body),
       signal: controller.signal,
     });
-    if (!res.ok) return null;
-    return (await res.json()) as T;
-  } catch {
-    return null;
+    if (!res.ok) {
+      let msg = `HTTP ${res.status}`;
+      try {
+        const errJson = (await res.json()) as { message?: string; Message?: string };
+        msg = errJson.message || errJson.Message || msg;
+      } catch {
+        // ignore JSON parse failure on error body
+      }
+      return { ok: false, status: res.status, errorMessage: msg };
+    }
+    return { ok: true, data: (await res.json()) as T };
+  } catch (err) {
+    return {
+      ok: false,
+      status: 0,
+      errorMessage: err instanceof Error ? err.message : 'Network error',
+    };
   } finally {
     clearTimeout(timer);
   }
@@ -117,46 +164,250 @@ function buildFallbackStepInstruction(
   return `Continue straight.${goPart}`;
 }
 
+export interface AwsPlacesApiResult {
+  places: PlaceCandidate[];
+  errorStatus?: number;
+  errorMessage?: string;
+}
+
+export function formatShortPlaceTitle(
+  item: GeoPlacesItem,
+  fallbackLabel: string
+): string {
+  const addr = item.Address;
+  const fullLabel = addr?.Label?.trim() || '';
+  const rawTitle = item.Title?.trim() || '';
+
+  // For POI searches GeoPlaces returns a crisp POI Title distinct from full Address.Label.
+  if (rawTitle && rawTitle !== fullLabel) {
+    return rawTitle;
+  }
+
+  // For ReverseGeocode, Title often equals full Address.Label; build a concise 2-part title.
+  const parts = [
+    addr?.Building,
+    addr?.Street,
+    addr?.SubDistrict,
+    addr?.District,
+    addr?.Locality,
+    addr?.Region?.Name,
+  ]
+    .map((p) => p?.trim())
+    .filter((p): p is string => Boolean(p));
+
+  const uniqueParts: string[] = [];
+  for (const part of parts) {
+    if (!uniqueParts.some((u) => u.toLowerCase() === part.toLowerCase())) {
+      uniqueParts.push(part);
+    }
+    if (uniqueParts.length >= 2) break;
+  }
+
+  if (uniqueParts.length > 0) {
+    return uniqueParts.join(', ');
+  }
+  return rawTitle || fullLabel || fallbackLabel;
+}
+
+export function classifyTransitCategory(
+  categories?: GeoPlacesCategory[]
+): 'BUS' | 'METRO' | 'RAIL' | undefined {
+  if (!categories || categories.length === 0) return undefined;
+  const ids = categories.map((c) => (c.Id || c.Name || '').toLowerCase());
+  if (ids.some((id) => id.includes('commuter_rail') || id.includes('metro') || id.includes('subway'))) {
+    return 'METRO';
+  }
+  if (ids.some((id) => id.includes('train_station') || id.includes('rail'))) {
+    return 'RAIL';
+  }
+  if (ids.some((id) => id.includes('bus_stop') || id.includes('bus_station'))) {
+    return 'BUS';
+  }
+  return undefined;
+}
+
+export function mapGeoPlacesItemToCandidate(
+  item: GeoPlacesItem,
+  fallbackLabel: string,
+  idFallback: string
+): PlaceCandidate | null {
+  if (!Array.isArray(item.Position) || item.Position.length !== 2) {
+    return null;
+  }
+  const [lng, lat] = item.Position;
+  const transitKind = classifyTransitCategory(item.Categories);
+  const transitBadge =
+    transitKind === 'METRO'
+      ? 'Metro Station'
+      : transitKind === 'RAIL'
+        ? 'Railway Station'
+        : transitKind === 'BUS'
+          ? 'Bus Stop'
+          : undefined;
+  const primaryCat =
+    transitBadge ||
+    item.Categories?.find((c) => c.Primary)?.LocalizedName ||
+    item.Categories?.find((c) => c.Primary)?.Name ||
+    item.Categories?.[0]?.LocalizedName ||
+    item.Categories?.[0]?.Name;
+  const label = formatShortPlaceTitle(item, fallbackLabel);
+  const address = item.Address?.Label?.trim() || item.Title?.trim() || label;
+  return {
+    id: item.PlaceId || idFallback,
+    label,
+    address,
+    latitude: lat,
+    longitude: lng,
+    category: primaryCat,
+    distanceMeters:
+      typeof item.Distance === 'number' ? Math.round(item.Distance) : undefined,
+  };
+}
+
+export function parseGeoPlacesSuggestResponse(
+  items: GeoPlacesSuggestItem[] | undefined,
+  fallbackQuery: string
+): PlaceCandidate[] {
+  if (!items || items.length === 0) return [];
+  const candidates: PlaceCandidate[] = [];
+  items.forEach((entry, idx) => {
+    const place = entry.Place;
+    if (!place) return;
+    const mapped = mapGeoPlacesItemToCandidate(
+      {
+        ...place,
+        Title: place.Title || entry.Title,
+      },
+      entry.Title || fallbackQuery,
+      `aws-suggest-${idx}`
+    );
+    if (mapped) {
+      candidates.push(mapped);
+    }
+  });
+  return candidates;
+}
+
+/**
+ * Fast live autocomplete suggestions via Amazon Location GeoPlaces v2/suggest.
+ */
+export async function suggestPlacesWithAwsApiKey(
+  query: string,
+  near?: LatLng | null
+): Promise<AwsPlacesApiResult> {
+  const trimmed = query.trim();
+  const { region, apiKey } = getAwsLocationConfig();
+  if (!trimmed || !apiKey) return { places: [] };
+
+  const anchor = near ?? DEFAULT_BIAS;
+  const url = `https://places.geo.${region}.amazonaws.com/v2/suggest?key=${encodeURIComponent(
+    apiKey
+  )}`;
+
+  const res = await postJson<GeoPlacesSuggestResponse>(url, {
+    QueryText: trimmed,
+    BiasPosition: [anchor.longitude, anchor.latitude],
+    AdditionalFeatures: ['Core'],
+    MaxResults: 6,
+  });
+
+  if (!res.ok) {
+    return { places: [], errorStatus: res.status, errorMessage: res.errorMessage };
+  }
+
+  return {
+    places: parseGeoPlacesSuggestResponse(res.data?.ResultItems, trimmed),
+  };
+}
+
 /**
  * Searches real places directly via Amazon Location Service GeoPlaces v2.
  */
 export async function searchPlacesWithAwsApiKey(
   query: string,
   near?: LatLng | null
-): Promise<PlaceCandidate[]> {
+): Promise<AwsPlacesApiResult> {
   const trimmed = query.trim();
   const { region, apiKey } = getAwsLocationConfig();
-  if (!trimmed || !apiKey) return [];
+  if (!trimmed || !apiKey) return { places: [] };
 
   const anchor = near ?? DEFAULT_BIAS;
   const url = `https://places.geo.${region}.amazonaws.com/v2/search-text?key=${encodeURIComponent(
     apiKey
   )}`;
 
-  const data = await postJson<GeoPlacesSearchResponse>(url, {
+  const res = await postJson<GeoPlacesSearchResponse>(url, {
     QueryText: trimmed,
     BiasPosition: [anchor.longitude, anchor.latitude],
     MaxResults: 8,
   });
 
-  const items = data?.ResultItems ?? [];
-  return items
-    .filter((item) => Array.isArray(item.Position) && item.Position.length === 2)
-    .map((item, idx) => {
-      const [lng, lat] = item.Position!;
-      const primaryCat =
-        item.Categories?.find((c) => c.Primary)?.LocalizedName ||
-        item.Categories?.find((c) => c.Primary)?.Name ||
-        item.Categories?.[0]?.Name;
-      return {
-        id: item.PlaceId || `aws-place-${idx}-${lat.toFixed(4)}-${lng.toFixed(4)}`,
-        label: item.Title || trimmed,
-        address: item.Address?.Label || item.Title || trimmed,
-        latitude: lat,
-        longitude: lng,
-        category: primaryCat,
-      };
-    });
+  if (!res.ok) {
+    return { places: [], errorStatus: res.status, errorMessage: res.errorMessage };
+  }
+
+  const items = res.data?.ResultItems ?? [];
+  const places = items
+    .map((item, idx) =>
+      mapGeoPlacesItemToCandidate(
+        item,
+        trimmed,
+        `aws-place-${idx}-${item.Position?.[1]?.toFixed(4) ?? '0'}-${item.Position?.[0]?.toFixed(4) ?? '0'}`
+      )
+    )
+    .filter((p): p is PlaceCandidate => p !== null);
+
+  return { places };
+}
+
+const TRANSIT_CATEGORY_MAP: Record<TransitFilterType, string[]> = {
+  ALL: ['bus_stop', 'bus_station', 'train_station', 'commuter_rail_station'],
+  BUS: ['bus_stop', 'bus_station'],
+  METRO: ['commuter_rail_station'],
+  RAIL: ['train_station'],
+};
+
+/**
+ * Finds nearby public transport stops (bus stops, metro & railway stations)
+ * via Amazon Location GeoPlaces v2/search-nearby.
+ */
+export async function searchNearbyTransitStopsWithAwsApiKey(
+  coord: LatLng,
+  filterType: TransitFilterType = 'ALL',
+  radiusMeters = 3000
+): Promise<AwsPlacesApiResult> {
+  const { region, apiKey } = getAwsLocationConfig();
+  if (!apiKey) return { places: [] };
+
+  const url = `https://places.geo.${region}.amazonaws.com/v2/search-nearby?key=${encodeURIComponent(
+    apiKey
+  )}`;
+
+  const res = await postJson<GeoPlacesSearchResponse>(url, {
+    QueryPosition: [coord.longitude, coord.latitude],
+    QueryRadius: radiusMeters,
+    Filter: {
+      IncludeCategories: TRANSIT_CATEGORY_MAP[filterType],
+    },
+    MaxResults: 15,
+  });
+
+  if (!res.ok) {
+    return { places: [], errorStatus: res.status, errorMessage: res.errorMessage };
+  }
+
+  const items = res.data?.ResultItems ?? [];
+  const places = items
+    .map((item, idx) =>
+      mapGeoPlacesItemToCandidate(
+        item,
+        'Transit Stop',
+        `aws-transit-${idx}-${item.Position?.[1]?.toFixed(4) ?? '0'}-${item.Position?.[0]?.toFixed(4) ?? '0'}`
+      )
+    )
+    .filter((p): p is PlaceCandidate => p !== null);
+
+  return { places };
 }
 
 /**
@@ -172,27 +423,41 @@ export async function reverseGeocodeWithAwsApiKey(
     apiKey
   )}`;
 
-  const data = await postJson<GeoPlacesSearchResponse>(url, {
+  const res = await postJson<GeoPlacesSearchResponse>(url, {
     QueryPosition: [coord.longitude, coord.latitude],
     MaxResults: 1,
   });
 
-  const item = data?.ResultItems?.[0];
+  const item = res.ok ? res.data?.ResultItems?.[0] : undefined;
   if (!item) return null;
-  const primaryCat =
-    item.Categories?.find((c) => c.Primary)?.LocalizedName ||
-    item.Categories?.[0]?.Name;
 
+  const mapped = mapGeoPlacesItemToCandidate(
+    item,
+    'Selected Location',
+    `aws-rev-${coord.latitude.toFixed(5)}-${coord.longitude.toFixed(5)}`
+  );
+  if (mapped) {
+    return {
+      ...mapped,
+      category: mapped.category || 'Selected Location',
+    };
+  }
+
+  const label = formatShortPlaceTitle(item, 'Selected Location');
   return {
     id: item.PlaceId || `aws-rev-${coord.latitude.toFixed(5)}-${coord.longitude.toFixed(5)}`,
-    label: item.Title || 'Pinned Location',
-    address:
-      item.Address?.Label ||
-      `${coord.latitude.toFixed(5)}, ${coord.longitude.toFixed(5)}`,
-    latitude: item.Position?.[1] ?? coord.latitude,
-    longitude: item.Position?.[0] ?? coord.longitude,
-    category: primaryCat || 'Pinned Location',
+    label,
+    address: item.Address?.Label || item.Title || label,
+    latitude: coord.latitude,
+    longitude: coord.longitude,
+    category: 'Selected Location',
   };
+}
+
+export interface AwsRoutesApiResult {
+  routes: RouteOption[];
+  errorStatus?: number;
+  errorMessage?: string;
 }
 
 /**
@@ -205,34 +470,49 @@ export async function computeRoutesWithAwsApiKey(params: {
   originLabel: string;
   destinationLabel: string;
   transportMode: TransportMode;
-}): Promise<RouteOption[]> {
+}): Promise<AwsRoutesApiResult> {
   const { origin, destination, destinationLabel, transportMode } = params;
   const { region, apiKey } = getAwsLocationConfig();
-  if (!apiKey) return [];
+  if (!apiKey) return { routes: [] };
 
   const isWalking = transportMode === 'WALK';
+  const isTransit = transportMode === 'TRANSIT' || transportMode === 'MULTIMODAL';
   const travelMode = isWalking ? 'Pedestrian' : 'Car';
   const url = `https://routes.geo.${region}.amazonaws.com/v2/routes?key=${encodeURIComponent(
     apiKey
   )}`;
 
-  const data = await postJson<GeoRoutesResponse>(url, {
-    Origin: [origin.longitude, origin.latitude],
-    Destination: [destination.longitude, destination.latitude],
-    TravelMode: travelMode,
-    LegGeometryFormat: 'Simple',
-    LegAdditionalFeatures: ['Summary', 'TravelStepInstructions'],
-    MaxAlternatives: 2,
-  });
+  const [res, originStopsRes, destStopsRes] = await Promise.all([
+    postJson<GeoRoutesResponse>(url, {
+      Origin: [origin.longitude, origin.latitude],
+      Destination: [destination.longitude, destination.latitude],
+      TravelMode: travelMode,
+      LegGeometryFormat: 'Simple',
+      LegAdditionalFeatures: ['Summary', 'TravelStepInstructions'],
+      MaxAlternatives: 2,
+    }),
+    isTransit
+      ? searchNearbyTransitStopsWithAwsApiKey(origin, 'ALL', 1500)
+      : Promise.resolve<AwsPlacesApiResult>({ places: [] }),
+    isTransit
+      ? searchNearbyTransitStopsWithAwsApiKey(destination, 'ALL', 1500)
+      : Promise.resolve<AwsPlacesApiResult>({ places: [] }),
+  ]);
 
-  const rawRoutes = data?.Routes ?? [];
-  if (rawRoutes.length === 0) return [];
+  if (!res.ok) {
+    return { routes: [], errorStatus: res.status, errorMessage: res.errorMessage };
+  }
+
+  const nearestBoarding = originStopsRes.places[0];
+  const nearestAlighting = destStopsRes.places[0];
+  const rawRoutes = res.data?.Routes ?? [];
+  if (rawRoutes.length === 0) return { routes: [] };
 
   const now = new Date();
   const fmtTime = (d: Date) =>
     d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
-  return rawRoutes.slice(0, 3).map((route, rIdx): RouteOption => {
+  const routes = rawRoutes.slice(0, 3).map((route, rIdx): RouteOption => {
     const leg = route.Legs?.[0];
     const details = isWalking
       ? leg?.PedestrianLegDetails
@@ -245,11 +525,18 @@ export async function computeRoutesWithAwsApiKey(params: {
 
     const totalDistanceMeters = Math.max(
       1,
-      Math.round(details?.Summary?.Overview?.Distance ?? 0)
+      Math.round(
+        route.Summary?.Distance ?? details?.Summary?.Overview?.Distance ?? 0
+      )
     );
     const totalDurationSeconds = Math.max(
       1,
-      Math.round(details?.Summary?.Overview?.Duration ?? 60)
+      Math.round(
+        route.Summary?.Duration ??
+          details?.Summary?.Overview?.Duration ??
+          details?.Summary?.TravelOnly?.Duration ??
+          60
+      )
     );
     const durationMinutes = Math.max(1, Math.round(totalDurationSeconds / 60));
     const arrival = new Date(now.getTime() + totalDurationSeconds * 1000);
@@ -277,6 +564,10 @@ export async function computeRoutesWithAwsApiKey(params: {
             : 'TRANSIT',
         hasStairs: null,
         hasSlope: null,
+        stopName:
+          isTransit && sIdx === 0 && nearestBoarding
+            ? `${nearestBoarding.label}${nearestBoarding.distanceMeters != null ? ` (${nearestBoarding.distanceMeters}m)` : ''}`
+            : undefined,
         latitude: point?.latitude,
         longitude: point?.longitude,
       };
@@ -292,6 +583,10 @@ export async function computeRoutesWithAwsApiKey(params: {
         travelMode: 'WALK',
         hasStairs: null,
         hasSlope: null,
+        stopName:
+          isTransit && nearestAlighting
+            ? `${nearestAlighting.label}${nearestAlighting.distanceMeters != null ? ` (${nearestAlighting.distanceMeters}m)` : ''}`
+            : undefined,
         latitude: destination.latitude,
         longitude: destination.longitude,
       });
@@ -301,7 +596,9 @@ export async function computeRoutesWithAwsApiKey(params: {
       ? 'Walking path'
       : transportMode === 'DRIVE'
         ? 'Driving route'
-        : 'Road route (transit pending)';
+        : nearestBoarding
+          ? `Transit corridor via ${nearestBoarding.label}`
+          : 'Transit corridor (road geometry)';
 
     return {
       id: `aws-georoutes-${rIdx}`,
@@ -318,7 +615,9 @@ export async function computeRoutesWithAwsApiKey(params: {
       accessibilityStatus: 'UNKNOWN',
       hasKnownStairs: null,
       hasKnownSteepSlopes: null,
-      surfaceCondition: 'Amazon Location GeoRoutes road geometry (stair/ramp tags pending)',
+      surfaceCondition: isTransit
+        ? 'Amazon Location road corridor & nearby transit stops (schedules unavailable)'
+        : 'Amazon Location GeoRoutes road geometry (stair/ramp tags pending)',
       fareAmountInr: isWalking ? 0 : undefined,
       fareStatus: isWalking ? 'VERIFIED' : 'UNAVAILABLE',
       recommendationReason: '',
@@ -327,4 +626,6 @@ export async function computeRoutesWithAwsApiKey(params: {
       steps,
     };
   });
+
+  return { routes };
 }

@@ -4,6 +4,7 @@ import {
   PlaceCandidate,
   RankingMode,
   RouteOption,
+  TransitFilterType,
   TransportMode,
 } from '../../types/domain';
 import { hasLiveAmplifyOutputs } from '../aws/amplifyConfig';
@@ -11,7 +12,10 @@ import { getAmplifyDataClient } from '../aws/awsConnectivity';
 import {
   computeRoutesWithAwsApiKey,
   isAmazonLocationKeyConfigured,
+  reverseGeocodeWithAwsApiKey,
+  searchNearbyTransitStopsWithAwsApiKey,
   searchPlacesWithAwsApiKey,
+  suggestPlacesWithAwsApiKey,
 } from '../aws/amazonLocationClient';
 import {
   DEV_SAMPLE_PLACES,
@@ -42,6 +46,7 @@ export interface PlaceSearchResult {
 }
 
 export interface MappingProvider {
+  suggestPlaces: (query: string) => Promise<PlaceSearchResult>;
   searchPlaces: (query: string) => Promise<PlaceSearchResult>;
   computeRoutes: (request: RouteQueryRequest) => Promise<RouteQueryResult>;
 }
@@ -61,6 +66,26 @@ function parseJsonSafe<T>(raw: unknown, fallback: T): T {
 }
 
 class AmplifyAwsLocationMappingProvider implements MappingProvider {
+  async suggestPlaces(query: string): Promise<PlaceSearchResult> {
+    const trimmed = query.trim();
+    if (!trimmed) {
+      return { places: DEV_SAMPLE_PLACES, source: 'DEVELOPMENT_FALLBACK' };
+    }
+
+    if (isAmazonLocationKeyConfigured()) {
+      const near = await getCurrentCoordinatesOnDevice(false);
+      const awsSuggest = await suggestPlacesWithAwsApiKey(trimmed, near);
+      if (awsSuggest.places.length > 0) {
+        return {
+          places: awsSuggest.places,
+          source: 'AMAZON_LOCATION_PLACES',
+        };
+      }
+    }
+
+    return this.searchPlaces(trimmed);
+  }
+
   async searchPlaces(query: string): Promise<PlaceSearchResult> {
     const trimmed = query.trim();
     if (!trimmed) {
@@ -96,14 +121,19 @@ class AmplifyAwsLocationMappingProvider implements MappingProvider {
       }
     }
 
+    let directPlacesNotice: string | undefined;
     if (isAmazonLocationKeyConfigured()) {
       const near = await getCurrentCoordinatesOnDevice(false);
       const awsPlaces = await searchPlacesWithAwsApiKey(trimmed, near);
-      if (awsPlaces.length > 0) {
+      if (awsPlaces.places.length > 0) {
         return {
-          places: awsPlaces,
+          places: awsPlaces.places,
           source: 'AMAZON_LOCATION_PLACES',
         };
+      }
+      if (awsPlaces.errorStatus === 403) {
+        directPlacesNotice =
+          'Amazon Location API key lacks geo-places:SearchText permission (403); using device geocoder & sample places.';
       }
     }
 
@@ -111,9 +141,11 @@ class AmplifyAwsLocationMappingProvider implements MappingProvider {
     return {
       places: geocoded ? [geocoded, ...filterDevPlaces(trimmed)] : filterDevPlaces(trimmed),
       source: 'DEVELOPMENT_FALLBACK',
-      notice: geocoded
-        ? 'Pinned using device geocoder (deploy AWS Amplify + GeoPlaces for cloud place search).'
-        : 'Development fallback places shown. Deploy AWS Amplify + GeoPlaces for cloud place search.',
+      notice:
+        directPlacesNotice ??
+        (geocoded
+          ? 'Pinned using device geocoder (deploy AWS Amplify or add geo-places permission to API key).'
+          : 'Development fallback places shown. Deploy AWS Amplify or add geo-places permission to API key.'),
     };
   }
 
@@ -177,6 +209,7 @@ class AmplifyAwsLocationMappingProvider implements MappingProvider {
         ? { latitude: request.destinationLat, longitude: request.destinationLng }
         : undefined;
 
+    let directRouteNotice: string | undefined;
     if (isAmazonLocationKeyConfigured() && resolvedOrigin && resolvedDest) {
       const awsRoutes = await computeRoutesWithAwsApiKey({
         origin: resolvedOrigin,
@@ -185,11 +218,15 @@ class AmplifyAwsLocationMappingProvider implements MappingProvider {
         destinationLabel: request.destinationText,
         transportMode: request.transportMode,
       });
-      if (awsRoutes.length > 0) {
+      if (awsRoutes.routes.length > 0) {
         return {
-          routes: awsRoutes,
+          routes: awsRoutes.routes,
           source: 'AMAZON_LOCATION_ROUTES',
         };
+      }
+      if (awsRoutes.errorStatus === 403) {
+        directRouteNotice =
+          'Amazon Location API key lacks geo-routes:CalculateRoutes permission (403); showing sample routes. Enable geo-routes on the key or deploy AWS Amplify.';
       }
     }
 
@@ -203,6 +240,7 @@ class AmplifyAwsLocationMappingProvider implements MappingProvider {
       ),
       source: 'DEVELOPMENT_FALLBACK',
       notice:
+        directRouteNotice ??
         'Sample routes anchored to your coordinates (deploy AWS Amplify + Amazon Location GeoRoutes for calculated route geometry).',
     };
   }
@@ -259,6 +297,122 @@ export async function getCurrentCoordinatesOnDevice(
   } catch {
     return null;
   }
+}
+
+/**
+ * Resolves GPS/tapped coordinates to a human-readable place name using
+ * Amazon Location GeoPlaces ReverseGeocode with device-native fallback.
+ */
+export async function reverseGeocodePlace(
+  coord: LatLng,
+  fallbackLabel = 'Pinned Location'
+): Promise<PlaceCandidate> {
+  if (isAmazonLocationKeyConfigured()) {
+    const awsPlace = await reverseGeocodeWithAwsApiKey(coord);
+    if (awsPlace) {
+      return awsPlace;
+    }
+  }
+
+  try {
+    const [devicePlace] = await Location.reverseGeocodeAsync(coord);
+    if (devicePlace) {
+      const shortParts = [
+        devicePlace.name,
+        devicePlace.street,
+        devicePlace.district,
+        devicePlace.city,
+      ]
+        .map((p) => p?.trim())
+        .filter((p): p is string => Boolean(p));
+
+      const uniqueShort: string[] = [];
+      for (const part of shortParts) {
+        if (!uniqueShort.some((u) => u.toLowerCase() === part.toLowerCase())) {
+          uniqueShort.push(part);
+        }
+        if (uniqueShort.length >= 2) break;
+      }
+
+      const fullParts = [
+        devicePlace.name,
+        devicePlace.street,
+        devicePlace.district,
+        devicePlace.city,
+        devicePlace.region,
+        devicePlace.postalCode,
+      ]
+        .map((p) => p?.trim())
+        .filter((p): p is string => Boolean(p));
+
+      const uniqueFull: string[] = [];
+      for (const part of fullParts) {
+        if (!uniqueFull.some((u) => u.toLowerCase() === part.toLowerCase())) {
+          uniqueFull.push(part);
+        }
+      }
+
+      if (uniqueShort.length > 0) {
+        return {
+          id: `rev-${coord.latitude.toFixed(5)}-${coord.longitude.toFixed(5)}`,
+          label: uniqueShort.join(', '),
+          address: uniqueFull.join(', ') || uniqueShort.join(', '),
+          latitude: coord.latitude,
+          longitude: coord.longitude,
+          category: fallbackLabel,
+        };
+      }
+    }
+  } catch {
+    // Device reverse geocoder may be offline
+  }
+
+  const coordText = `${coord.latitude.toFixed(5)}, ${coord.longitude.toFixed(5)}`;
+  return {
+    id: `pin-${coord.latitude.toFixed(5)}-${coord.longitude.toFixed(5)}`,
+    label: fallbackLabel,
+    address: coordText,
+    latitude: coord.latitude,
+    longitude: coord.longitude,
+    category: fallbackLabel,
+  };
+}
+
+/**
+ * Retrieves nearby bus stops, metro stations, and railway stations.
+ */
+export async function fetchNearbyTransitStops(
+  coord: LatLng,
+  filterType: TransitFilterType = 'ALL',
+  radiusMeters = 3000
+): Promise<PlaceSearchResult> {
+  if (isAmazonLocationKeyConfigured()) {
+    const awsRes = await searchNearbyTransitStopsWithAwsApiKey(
+      coord,
+      filterType,
+      radiusMeters
+    );
+    if (awsRes.places.length > 0) {
+      return {
+        places: awsRes.places,
+        source: 'AMAZON_LOCATION_PLACES',
+      };
+    }
+    if (awsRes.errorStatus === 403) {
+      return {
+        places: DEV_SAMPLE_PLACES.filter((p) => p.category === 'Transit'),
+        source: 'DEVELOPMENT_FALLBACK',
+        notice:
+          'Amazon Location API key lacks geo-places:SearchNearby permission (403); showing sample transit stops.',
+      };
+    }
+  }
+
+  return {
+    places: DEV_SAMPLE_PLACES.filter((p) => p.category === 'Transit'),
+    source: 'DEVELOPMENT_FALLBACK',
+    notice: 'Showing sample transit stops (live stops load with Amazon Location GeoPlaces).',
+  };
 }
 
 const providerInstance: MappingProvider = new AmplifyAwsLocationMappingProvider();

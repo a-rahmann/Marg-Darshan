@@ -1,27 +1,36 @@
 {
   "cli": {
-    "version": ">= 12.5.2"
+    "version": ">= 12.5.2",
+    "appVersionSource": "local"
   },
   "build": {
     "development": {
+      "environment": "development",
       "developmentClient": true,
-      "distribution": "internal",
-      "env": {
-        "EAS_NO_FROZEN_LOCKFILE": "1"
-      }
-    },
-    "preview": {
       "distribution": "internal",
       "android": {
         "buildType": "apk"
       },
       "env": {
-        "EAS_NO_FROZEN_LOCKFILE": "1"
+        "EAS_NO_FROZEN_LOCKFILE": "1",
+        "EXPO_PUBLIC_AWS_REGION": "ap-south-1"
+      }
+    },
+    "preview": {
+      "environment": "preview",
+      "distribution": "internal",
+      "android": {
+        "buildType": "apk"
+      },
+      "env": {
+        "EAS_NO_FROZEN_LOCKFILE": "1",
+        "EXPO_PUBLIC_AWS_REGION": "ap-south-1"
       }
     },
     "production": {
       "env": {
-        "EAS_NO_FROZEN_LOCKFILE": "1"
+        "EAS_NO_FROZEN_LOCKFILE": "1",
+        "EXPO_PUBLIC_AWS_REGION": "ap-south-1"
       }
     }
   }

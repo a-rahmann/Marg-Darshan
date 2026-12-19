@@ -1,0 +1,55 @@
+name: CI/CD
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Test, Typecheck, Lint & Bundle
+    runs-on: ubuntu-latest
+    env:
+      EXPO_PUBLIC_AWS_REGION: ap-south-1
+      EXPO_PUBLIC_AWS_LOCATION_API_KEY: ${{ secrets.EXPO_PUBLIC_AWS_LOCATION_API_KEY }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Ensure placeholder amplify_outputs.json for CI checks
+        run: test -f amplify_outputs.json || cp src/services/aws/amplifyOutputsPlaceholder.json amplify_outputs.json
+
+      - name: Run unit tests (frontend & backend)
+        run: npm test
+
+      - name: Typecheck app
+        run: npx tsc --noEmit
+
+      - name: Typecheck Amplify backend
+        run: npx tsc -p amplify/tsconfig.json --noEmit
+
+      - name: Lint
+        run: npx eslint .
+
+      - name: Verify Android Metro bundle
+        run: npx expo export --platform android --output-dir .tmp-ci-android
+
+      - name: Verify Web Metro bundle
+        run: npx expo export --platform web --output-dir .tmp-ci-web

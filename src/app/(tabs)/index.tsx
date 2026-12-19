@@ -8,14 +8,16 @@ import { ProfileSidebar } from '../../components/ProfileSidebar';
 import { DestinationSearchSheet } from '../../components/DestinationSearchSheet';
 import { DestinationPreviewSheet } from '../../components/DestinationPreviewSheet';
 import { GuideAvatar } from '../../components/GuideAvatar';
+import { MapLayersSheet } from '../../components/MapLayersSheet';
 import { useAppTheme } from '../../theme/ThemeContext';
 import { useAppState } from '../../context/AppContext';
 import { LatLng, PlaceCandidate } from '../../types/domain';
 import {
   getCurrentCoordinatesOnDevice,
   getMappingProvider,
+  reverseGeocodePlace,
 } from '../../services/mapping/mappingProvider';
-import { reverseGeocodeWithAwsApiKey } from '../../services/aws/amazonLocationClient';
+import { shareLocation } from '../../services/mapping/shareLocation';
 import { triggerNavigationHaptic } from '../../services/navigation/haptics';
 import {
   GUIDE_POSE_ORDER,
@@ -39,8 +41,9 @@ export default function HomeDashboardScreen() {
   const [previewPolyline, setPreviewPolyline] = useState<LatLng[] | undefined>(undefined);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [layersOpen, setLayersOpen] = useState(false);
   const [searchInitialQuery, setSearchInitialQuery] = useState('');
-  const [followUser, setFollowUser] = useState(false);
+  const [recenterNonce, setRecenterNonce] = useState(0);
   const [previewPoseIdx, setPreviewPoseIdx] = useState(0);
 
   useEffect(() => {
@@ -104,7 +107,6 @@ export default function HomeDashboardScreen() {
   };
 
   const handleSelectPlace = (place: PlaceCandidate) => {
-    setFollowUser(false);
     setPreviewPolyline(undefined);
     setSelectedPlace(place);
     void addRecentDestination(place);
@@ -123,20 +125,18 @@ export default function HomeDashboardScreen() {
   };
 
   const handleMapTap = (coord: LatLng) => {
-    const pinned: PlaceCandidate = {
-      id: `pin-${coord.latitude.toFixed(4)}-${coord.longitude.toFixed(4)}`,
-      label: 'Pinned Location',
+    const pinId = `pin-${coord.latitude.toFixed(5)}-${coord.longitude.toFixed(5)}`;
+    const pendingPin: PlaceCandidate = {
+      id: pinId,
+      label: 'Finding place name...',
       address: `${coord.latitude.toFixed(5)}, ${coord.longitude.toFixed(5)}`,
       latitude: coord.latitude,
       longitude: coord.longitude,
-      category: 'Pinned Location',
+      category: 'Selected Location',
     };
-    setFollowUser(false);
-    setSelectedPlace(pinned);
-    void reverseGeocodeWithAwsApiKey(coord).then((resolved) => {
-      if (resolved) {
-        setSelectedPlace((prev) => (prev?.id === pinned.id ? resolved : prev));
-      }
+    setSelectedPlace(pendingPin);
+    void reverseGeocodePlace(coord, 'Selected Location').then((resolved) => {
+      setSelectedPlace((prev) => (prev?.id === pinId ? resolved : prev));
     });
   };
 
@@ -145,9 +145,8 @@ export default function HomeDashboardScreen() {
     const coords = await getCurrentCoordinatesOnDevice(true);
     if (coords) {
       setUserCoords(coords);
-      setFollowUser(true);
-      setTimeout(() => setFollowUser(false), 600);
     }
+    setRecenterNonce((n) => n + 1);
   };
 
   const initials = (profile.personal.fullName || profile.personal.email || '')
@@ -199,7 +198,7 @@ export default function HomeDashboardScreen() {
           fillParent
           showRecenterButton={false}
           showsUserLocation
-          followUser={followUser}
+          recenterNonce={recenterNonce}
           userLocation={userCoords ?? undefined}
           origin={selectedPlace && userCoords ? userCoords : undefined}
           destination={
@@ -212,6 +211,7 @@ export default function HomeDashboardScreen() {
           }
           polylinePoints={previewPolyline}
           onSelectCoordinate={handleMapTap}
+          onSelectPlace={handleSelectPlace}
         />
       </View>
 
@@ -308,6 +308,34 @@ export default function HomeDashboardScreen() {
         </Pressable>
       </View>
 
+      {/* Floating Map Type & Details button (below top search bar, right edge) */}
+      <View
+        pointerEvents="box-none"
+        style={[
+          styles.layersFloatWrap,
+          { top: Math.max(insets.top, 12) + 66 },
+        ]}
+      >
+        <Pressable
+          onPress={() => {
+            void triggerNavigationHaptic(
+              'SELECTION',
+              profile.interfacePrefs.vibrationEnabled
+            );
+            setLayersOpen(true);
+          }}
+          accessibilityRole="button"
+          accessibilityLabel="Map type and details"
+          style={({ pressed }) => [
+            styles.recenterCircleBtn,
+            glassSurfaceStyle,
+            { opacity: pressed ? 0.82 : 1 },
+          ]}
+        >
+          <Ionicons name="layers-outline" size={20} color={theme.colors.textPrimary} />
+        </Pressable>
+      </View>
+
       {/* Bottom stack: floating GPS recenter (left) + 3D Guide Avatar (right) + destination sheet */}
       <View pointerEvents="box-none" style={styles.bottomStack}>
         <View pointerEvents="box-none" style={styles.floatingAboveSheetRow}>
@@ -336,11 +364,14 @@ export default function HomeDashboardScreen() {
           place={selectedPlace}
           isFavorite={isSelectedFavorite}
           hasHomeAddress={Boolean(homePlace)}
+          savedPlaces={favoritePlaces}
           onQuickChipPress={(q) => openSearch(q)}
           onHomePress={() => {
             if (homePlace) handleSelectPlace(homePlace);
           }}
+          onSelectSavedPlace={handleSelectPlace}
           onToggleFavorite={(place) => void toggleFavoritePlace(place)}
+          onSharePlace={(place) => void shareLocation(place)}
           onPlanRoute={handlePlanRoute}
           onClearPlace={clearSelectedPlace}
         />
@@ -361,6 +392,8 @@ export default function HomeDashboardScreen() {
         onClose={() => setSearchOpen(false)}
         onSelectPlace={handleSelectPlace}
       />
+
+      <MapLayersSheet visible={layersOpen} onClose={() => setLayersOpen(false)} />
     </View>
   );
 }
@@ -413,6 +446,11 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  layersFloatWrap: {
+    position: 'absolute',
+    right: 14,
+    zIndex: 10,
   },
   bottomStack: {
     position: 'absolute',

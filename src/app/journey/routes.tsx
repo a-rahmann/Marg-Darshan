@@ -9,10 +9,8 @@ import { WrittenRoutePlan } from '../../components/WrittenRoutePlan';
 import { useAppTheme } from '../../theme/ThemeContext';
 import { useAppState } from '../../context/AppContext';
 import { getDevFallbackWeather } from '../../services/mapping/devFallbackProvider';
-import {
-  getMappingProvider,
-  recordPlannedJourneyInAws,
-} from '../../services/mapping/mappingProvider';
+import { getMappingProvider, recordPlannedJourneyInAws } from '../../services/mapping/mappingProvider';
+import { shareLocation } from '../../services/mapping/shareLocation';
 import { rankRoutes } from '../../ranking/routeRanking';
 import { AccessibilityStatus, RouteOption } from '../../types/domain';
 
@@ -145,16 +143,43 @@ export default function RouteComparisonScreen() {
       >
         Compare Routes
       </Text>
-      <Text
-        style={{
-          color: theme.colors.textSecondary,
-          fontSize: theme.typography.body,
-          marginTop: 4,
-          marginBottom: theme.spacing.sm,
-        }}
-      >
-        {journeyDraft.originLabel} → {destinationLabel} ({journeyDraft.rankingMode})
-      </Text>
+      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginTop: 4, marginBottom: theme.spacing.sm }}>
+        <Text
+          style={{
+            flex: 1,
+            color: theme.colors.textSecondary,
+            fontSize: theme.typography.body,
+          }}
+        >
+          {journeyDraft.originLabel} → {destinationLabel} ({journeyDraft.rankingMode})
+        </Text>
+        {journeyDraft.destination ? (
+          <Pressable
+            onPress={() =>
+              void shareLocation({
+                label: destinationLabel,
+                address: journeyDraft.destination?.address || destinationLabel,
+                latitude: journeyDraft.destination!.latitude,
+                longitude: journeyDraft.destination!.longitude,
+              })
+            }
+            accessibilityRole="button"
+            accessibilityLabel="Share destination"
+            style={{
+              paddingHorizontal: 10,
+              paddingVertical: 6,
+              borderRadius: 99,
+              borderWidth: 1,
+              borderColor: theme.colors.border,
+              backgroundColor: theme.colors.surface,
+            }}
+          >
+            <Text style={{ color: theme.colors.primary, fontSize: theme.typography.caption, fontWeight: '700' }}>
+              Share
+            </Text>
+          </Pressable>
+        ) : null}
+      </View>
 
       <View style={{ marginBottom: theme.spacing.sm }}>
         <StatusBadge
@@ -180,6 +205,8 @@ export default function RouteComparisonScreen() {
 
       <View style={{ marginBottom: theme.spacing.md }}>
         <RouteMapView
+          showLayersButton
+          showRecenterButton
           origin={
             journeyDraft.originLat != null && journeyDraft.originLng != null
               ? { latitude: journeyDraft.originLat, longitude: journeyDraft.originLng }

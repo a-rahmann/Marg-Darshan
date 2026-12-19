@@ -1,6 +1,6 @@
 import React from 'react';
 import { Text, View } from 'react-native';
-import { LatLng } from '../types/domain';
+import { LatLng, PlaceCandidate } from '../types/domain';
 import { useAppTheme } from '../theme/ThemeContext';
 
 interface RouteMapViewProps {
@@ -13,7 +13,10 @@ interface RouteMapViewProps {
   followUser?: boolean;
   showsUserLocation?: boolean;
   showRecenterButton?: boolean;
+  showLayersButton?: boolean;
+  recenterNonce?: number;
   onSelectCoordinate?: (coord: LatLng) => void;
+  onSelectPlace?: (place: PlaceCandidate) => void;
 }
 
 /**

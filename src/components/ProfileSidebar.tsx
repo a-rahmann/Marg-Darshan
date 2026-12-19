@@ -1,5 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
+  ActivityIndicator,
   Animated,
   Dimensions,
   Modal,
@@ -16,6 +17,12 @@ import { router } from 'expo-router';
 import { useAppTheme } from '../theme/ThemeContext';
 import { useAppState } from '../context/AppContext';
 import { PlaceCandidate } from '../types/domain';
+import {
+  getCurrentCoordinatesOnDevice,
+  getMappingProvider,
+  reverseGeocodePlace,
+} from '../services/mapping/mappingProvider';
+import { shareLocation } from '../services/mapping/shareLocation';
 import { triggerNavigationHaptic } from '../services/navigation/haptics';
 
 type DrawerView = 'menu' | 'history' | 'favorites' | 'help';
@@ -56,6 +63,7 @@ function ProfileSidebarContent({
     syncStatus,
     recentDestinations,
     favoritePlaces,
+    saveSavedPlace,
     toggleFavoritePlace,
     signOut,
   } = useAppState();
@@ -64,6 +72,20 @@ function ProfileSidebarContent({
   const [showAddFavorite, setShowAddFavorite] = useState(false);
   const [favLabel, setFavLabel] = useState('');
   const [favAddress, setFavAddress] = useState('');
+  const [favPickedPlace, setFavPickedPlace] = useState<PlaceCandidate | null>(null);
+  const [favSuggestions, setFavSuggestions] = useState<PlaceCandidate[]>([]);
+  const [favSearching, setFavSearching] = useState(false);
+  const [favGpsLoading, setFavGpsLoading] = useState(false);
+  const favDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const favReqIdRef = useRef(0);
+
+  useEffect(() => {
+    return () => {
+      if (favDebounceRef.current) {
+        clearTimeout(favDebounceRef.current);
+      }
+    };
+  }, []);
 
   const [slideAnim] = useState(() => new Animated.Value(-DRAWER_WIDTH));
   const [backdropAnim] = useState(() => new Animated.Value(0));
@@ -125,21 +147,76 @@ function ProfileSidebarContent({
     });
   };
 
+  const handleFavAddressChange = (text: string) => {
+    setFavAddress(text);
+    setFavPickedPlace(null);
+    if (favDebounceRef.current) {
+      clearTimeout(favDebounceRef.current);
+    }
+    const trimmed = text.trim();
+    if (trimmed.length < 2) {
+      setFavSuggestions([]);
+      setFavSearching(false);
+      return;
+    }
+    setFavSearching(true);
+    favDebounceRef.current = setTimeout(() => {
+      const reqId = ++favReqIdRef.current;
+      void getMappingProvider()
+        .suggestPlaces(trimmed)
+        .then((res) => {
+          if (reqId === favReqIdRef.current) {
+            setFavSuggestions(res.places.slice(0, 4));
+          }
+        })
+        .finally(() => {
+          if (reqId === favReqIdRef.current) setFavSearching(false);
+        });
+    }, 250);
+  };
+
+  const handleUseCurrentGpsForFav = async () => {
+    setFavGpsLoading(true);
+    try {
+      const coords = await getCurrentCoordinatesOnDevice(true);
+      if (!coords) return;
+      const resolved = await reverseGeocodePlace(coords, 'Current Location');
+      setFavPickedPlace(resolved);
+      setFavAddress(resolved.address);
+      if (!favLabel.trim()) {
+        setFavLabel(resolved.label);
+      }
+      setFavSuggestions([]);
+    } finally {
+      setFavGpsLoading(false);
+    }
+  };
+
   const handleAddCustomFavorite = async () => {
     const label = favLabel.trim();
-    const address = favAddress.trim() || label;
     if (!label) return;
+    let base = favPickedPlace;
+    if (!base && favAddress.trim()) {
+      const res = await getMappingProvider().searchPlaces(favAddress.trim());
+      base = res.places[0] ?? null;
+    }
+    if (!base && currentPlace) {
+      base = currentPlace;
+    }
+    if (!base) return;
     const newFav: PlaceCandidate = {
       id: `fav-${Date.now()}`,
       label,
-      address,
-      latitude: currentPlace?.latitude ?? profile.personal.homeAddress?.latitude ?? 17.4227,
-      longitude: currentPlace?.longitude ?? profile.personal.homeAddress?.longitude ?? 78.4519,
-      category: 'Favorite',
+      address: base.address || favAddress.trim() || label,
+      latitude: base.latitude,
+      longitude: base.longitude,
+      category: 'Saved',
     };
-    await toggleFavoritePlace(newFav);
+    await saveSavedPlace(newFav);
     setFavLabel('');
     setFavAddress('');
+    setFavPickedPlace(null);
+    setFavSuggestions([]);
     setShowAddFavorite(false);
   };
 
@@ -219,7 +296,7 @@ function ProfileSidebarContent({
     drawerView === 'history'
       ? 'Destination History'
       : drawerView === 'favorites'
-        ? 'Favorites'
+        ? 'Saved Locations'
         : drawerView === 'help'
           ? 'Help Centers'
           : '';
@@ -417,9 +494,9 @@ function ProfileSidebarContent({
                       : undefined
                   )}
                   {renderMenuRow(
-                    'heart-outline',
-                    'Favorites',
-                    'Saved places for quick one-tap routing',
+                    'bookmark-outline',
+                    'Saved Locations',
+                    'Home, work & saved places for quick routing',
                     () => setDrawerView('favorites'),
                     favoritePlaces.length > 0
                       ? String(favoritePlaces.length)
@@ -469,57 +546,71 @@ function ProfileSidebarContent({
                   </View>
                 ) : (
                   recentDestinations.map((place) => (
-                    <Pressable
+                    <View
                       key={place.id}
-                      onPress={() => handlePickPlace(place)}
-                      accessibilityRole="button"
-                      accessibilityLabel={`Open ${place.label}`}
-                      style={({ pressed }) => [
+                      style={[
                         styles.placeItem,
                         {
                           borderColor: theme.colors.border,
-                          backgroundColor: pressed
-                            ? theme.colors.surfaceMuted
-                            : theme.colors.surface,
+                          backgroundColor: theme.colors.surface,
                           borderRadius: theme.radii.md,
                         },
                       ]}
                     >
-                      <View
-                        style={[
-                          styles.placeIcon,
-                          { backgroundColor: theme.colors.surfaceMuted },
-                        ]}
+                      <Pressable
+                        onPress={() => handlePickPlace(place)}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Open ${place.label}`}
+                        style={styles.favRowMain}
+                      >
+                        <View
+                          style={[
+                            styles.placeIcon,
+                            { backgroundColor: theme.colors.surfaceMuted },
+                          ]}
+                        >
+                          <Ionicons
+                            name="location-outline"
+                            size={18}
+                            color={theme.colors.primary}
+                          />
+                        </View>
+                        <View style={{ flex: 1 }}>
+                          <Text
+                            numberOfLines={1}
+                            style={{
+                              color: theme.colors.textPrimary,
+                              fontSize: theme.typography.body - 1,
+                              fontWeight: theme.typography.weightMedium,
+                            }}
+                          >
+                            {place.label}
+                          </Text>
+                          <Text
+                            numberOfLines={1}
+                            style={{
+                              color: theme.colors.textSecondary,
+                              fontSize: theme.typography.caption - 1,
+                              marginTop: 2,
+                            }}
+                          >
+                            {place.address}
+                          </Text>
+                        </View>
+                      </Pressable>
+                      <Pressable
+                        onPress={() => void shareLocation(place)}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Share ${place.label}`}
+                        style={styles.removeBtn}
                       >
                         <Ionicons
-                          name="location-outline"
+                          name="share-social-outline"
                           size={18}
-                          color={theme.colors.primary}
+                          color={theme.colors.textSecondary}
                         />
-                      </View>
-                      <View style={{ flex: 1 }}>
-                        <Text
-                          numberOfLines={1}
-                          style={{
-                            color: theme.colors.textPrimary,
-                            fontSize: theme.typography.body - 1,
-                            fontWeight: theme.typography.weightMedium,
-                          }}
-                        >
-                          {place.label}
-                        </Text>
-                        <Text
-                          numberOfLines={1}
-                          style={{
-                            color: theme.colors.textSecondary,
-                            fontSize: theme.typography.caption - 1,
-                            marginTop: 2,
-                          }}
-                        >
-                          {place.address}
-                        </Text>
-                      </View>
-                    </Pressable>
+                      </Pressable>
+                    </View>
                   ))
                 )
               ) : null}
@@ -585,7 +676,7 @@ function ProfileSidebarContent({
                         fontWeight: '700',
                       }}
                     >
-                      {showAddFavorite ? 'Cancel' : 'Add a Favorite Place'}
+                      {showAddFavorite ? 'Cancel' : 'Add a Saved Location'}
                     </Text>
                   </Pressable>
 
@@ -603,7 +694,7 @@ function ProfileSidebarContent({
                       <TextInput
                         value={favLabel}
                         onChangeText={setFavLabel}
-                        placeholder="Label (e.g. Office, Cafe, Mom's House)"
+                        placeholder="Label (e.g. Office, Clinic, Mom's House)"
                         placeholderTextColor={theme.colors.textSecondary}
                         style={[
                           styles.favInput,
@@ -617,8 +708,8 @@ function ProfileSidebarContent({
                       />
                       <TextInput
                         value={favAddress}
-                        onChangeText={setFavAddress}
-                        placeholder="Address or area"
+                        onChangeText={handleFavAddressChange}
+                        placeholder="Search place or address..."
                         placeholderTextColor={theme.colors.textSecondary}
                         style={[
                           styles.favInput,
@@ -631,16 +722,83 @@ function ProfileSidebarContent({
                         ]}
                       />
                       <Pressable
+                        onPress={() => void handleUseCurrentGpsForFav()}
+                        style={{
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          gap: 6,
+                          paddingVertical: 4,
+                        }}
+                      >
+                        <Ionicons name="locate" size={16} color={theme.colors.primary} />
+                        <Text
+                          style={{
+                            color: theme.colors.primary,
+                            fontSize: theme.typography.caption,
+                            fontWeight: '600',
+                          }}
+                        >
+                          {favGpsLoading ? 'Finding current location...' : 'Use current GPS location'}
+                        </Text>
+                      </Pressable>
+                      {favSearching ? (
+                        <ActivityIndicator size="small" color={theme.colors.primary} />
+                      ) : null}
+                      {favSuggestions.map((s) => (
+                        <Pressable
+                          key={s.id}
+                          onPress={() => {
+                            setFavPickedPlace(s);
+                            setFavAddress(s.address);
+                            if (!favLabel.trim()) setFavLabel(s.label);
+                            setFavSuggestions([]);
+                          }}
+                          style={{
+                            paddingVertical: 6,
+                            paddingHorizontal: 8,
+                            borderRadius: theme.radii.sm,
+                            backgroundColor: theme.colors.surface,
+                            borderWidth: 1,
+                            borderColor: theme.colors.border,
+                          }}
+                        >
+                          <Text
+                            numberOfLines={1}
+                            style={{
+                              color: theme.colors.textPrimary,
+                              fontSize: theme.typography.caption,
+                              fontWeight: '600',
+                            }}
+                          >
+                            {s.label}
+                          </Text>
+                          <Text
+                            numberOfLines={1}
+                            style={{
+                              color: theme.colors.textSecondary,
+                              fontSize: 11,
+                            }}
+                          >
+                            {s.address}
+                          </Text>
+                        </Pressable>
+                      ))}
+                      <Pressable
                         onPress={() => void handleAddCustomFavorite()}
                         style={[
                           styles.saveFavSubmit,
                           {
                             backgroundColor: theme.colors.primary,
                             borderRadius: theme.radii.sm,
-                            opacity: favLabel.trim() ? 1 : 0.5,
+                            opacity:
+                              favLabel.trim() && (favPickedPlace || favAddress.trim() || currentPlace)
+                                ? 1
+                                : 0.5,
                           },
                         ]}
-                        disabled={!favLabel.trim()}
+                        disabled={
+                          !favLabel.trim() || (!favPickedPlace && !favAddress.trim() && !currentPlace)
+                        }
                       >
                         <Text
                           style={{
@@ -649,7 +807,7 @@ function ProfileSidebarContent({
                             fontWeight: '700',
                           }}
                         >
-                          Save Favorite
+                          Save Location
                         </Text>
                       </Pressable>
                     </View>
@@ -741,9 +899,21 @@ function ProfileSidebarContent({
                           </View>
                         </Pressable>
                         <Pressable
+                          onPress={() => void shareLocation(place)}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Share ${place.label}`}
+                          style={styles.removeBtn}
+                        >
+                          <Ionicons
+                            name="share-social-outline"
+                            size={18}
+                            color={theme.colors.textSecondary}
+                          />
+                        </Pressable>
+                        <Pressable
                           onPress={() => void toggleFavoritePlace(place)}
                           accessibilityRole="button"
-                          accessibilityLabel={`Remove ${place.label} from favorites`}
+                          accessibilityLabel={`Remove ${place.label} from saved locations`}
                           style={styles.removeBtn}
                         >
                           <Ionicons
