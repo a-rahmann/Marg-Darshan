@@ -9,6 +9,7 @@
     }
   },
   "exclude": [
-    "src/**/*.test.ts"
+    "src/**/*.test.ts",
+    "amplify/**/*.test.ts"
   ]
 }

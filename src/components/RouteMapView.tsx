@@ -1,7 +1,17 @@
-import React, { useEffect, useRef } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
-import MapView, { Marker, Polyline, Region } from 'react-native-maps';
+import React, { useEffect, useMemo, useRef } from 'react';
+import {
+  Pressable,
+  StyleSheet,
+  Text,
+  TurboModuleRegistry,
+  View,
+} from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import type {
+  CameraRef,
+  LayerProps,
+  MapRef,
+} from '@maplibre/maplibre-react-native';
 import { LatLng } from '../types/domain';
 import { useAppTheme } from '../theme/ThemeContext';
 
@@ -22,6 +32,24 @@ const DEFAULT_CENTER: LatLng = {
   longitude: 78.4867,
 };
 
+type MapLibreModule = typeof import('@maplibre/maplibre-react-native');
+
+/**
+ * Guard native module resolution before requiring MapLibre so Expo Go
+ * does not crash at bundle load time when MLRNMapViewModule is absent.
+ */
+function loadMapLibreSafely(): MapLibreModule | null {
+  try {
+    if (TurboModuleRegistry.get('MLRNMapViewModule') == null) {
+      return null;
+    }
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    return require('@maplibre/maplibre-react-native') as MapLibreModule;
+  } catch {
+    return null;
+  }
+}
+
 export function RouteMapView({
   origin,
   destination,
@@ -34,17 +62,87 @@ export function RouteMapView({
   onSelectCoordinate,
 }: RouteMapViewProps) {
   const theme = useAppTheme();
-  const mapRef = useRef<MapView | null>(null);
+  const mapRef = useRef<MapRef | null>(null);
+  const cameraRef = useRef<CameraRef | null>(null);
+
+  const awsRegion = process.env.EXPO_PUBLIC_AWS_REGION || 'ap-south-1';
+  const locationApiKey =
+    process.env.EXPO_PUBLIC_AWS_LOCATION_API_KEY?.trim() || '';
+
+  const mapLibre = useMemo(() => loadMapLibreSafely(), []);
 
   const anchor =
     userLocation ?? destination ?? origin ?? polylinePoints?.[0] ?? DEFAULT_CENTER;
 
-  const initialRegion: Region = {
-    latitude: anchor.latitude,
-    longitude: anchor.longitude,
-    latitudeDelta: followUser ? 0.008 : 0.03,
-    longitudeDelta: followUser ? 0.008 : 0.03,
-  };
+  const mapStyleUrl = useMemo(() => {
+    if (!locationApiKey) return '';
+    const colorScheme = theme.highContrast ? 'Dark' : 'Light';
+    return `https://maps.geo.${awsRegion}.amazonaws.com/v2/styles/Standard/descriptor?color-scheme=${colorScheme}&variant=Default&key=${encodeURIComponent(
+      locationApiKey
+    )}`;
+  }, [awsRegion, locationApiKey, theme.highContrast]);
+
+  const routeGeoJson = useMemo(() => {
+    const coords: [number, number][] = (polylinePoints ?? []).map((p) => [
+      p.longitude,
+      p.latitude,
+    ]);
+    if (coords.length < 2 && origin && destination) {
+      coords.push(
+        [origin.longitude, origin.latitude],
+        [destination.longitude, destination.latitude]
+      );
+    }
+    return {
+      type: 'FeatureCollection' as const,
+      features:
+        coords.length >= 2
+          ? [
+              {
+                type: 'Feature' as const,
+                properties: {},
+                geometry: {
+                  type: 'LineString' as const,
+                  coordinates: coords,
+                },
+              },
+            ]
+          : [],
+    };
+  }, [destination, origin, polylinePoints]);
+
+  const pinsGeoJson = useMemo(() => {
+    const features: {
+      type: 'Feature';
+      properties: { kind: string; color: string };
+      geometry: { type: 'Point'; coordinates: [number, number] };
+    }[] = [];
+
+    if (origin) {
+      features.push({
+        type: 'Feature',
+        properties: { kind: 'Start', color: '#0F766E' },
+        geometry: {
+          type: 'Point',
+          coordinates: [origin.longitude, origin.latitude],
+        },
+      });
+    }
+    if (destination) {
+      features.push({
+        type: 'Feature',
+        properties: { kind: 'Destination', color: '#DC2626' },
+        geometry: {
+          type: 'Point',
+          coordinates: [destination.longitude, destination.latitude],
+        },
+      });
+    }
+    return {
+      type: 'FeatureCollection' as const,
+      features,
+    };
+  }, [destination, origin]);
 
   const fitRouteCoordinates = () => {
     const coords: LatLng[] = [];
@@ -55,30 +153,45 @@ export function RouteMapView({
     if (destination) coords.push(destination);
     if (userLocation) coords.push(userLocation);
 
-    if (coords.length >= 2 && mapRef.current) {
-      mapRef.current.fitToCoordinates(coords, {
-        edgePadding: { top: 48, right: 48, bottom: 72, left: 48 },
-        animated: true,
+    if (coords.length >= 2 && cameraRef.current) {
+      let west = coords[0].longitude;
+      let east = coords[0].longitude;
+      let south = coords[0].latitude;
+      let north = coords[0].latitude;
+      for (const c of coords) {
+        if (c.longitude < west) west = c.longitude;
+        if (c.longitude > east) east = c.longitude;
+        if (c.latitude < south) south = c.latitude;
+        if (c.latitude > north) north = c.latitude;
+      }
+      cameraRef.current.fitBounds([west, south, east, north], {
+        padding: { top: 48, right: 48, bottom: 72, left: 48 },
+        duration: 450,
       });
-    } else if (coords.length === 1 && mapRef.current) {
-      mapRef.current.animateCamera(
-        { center: coords[0], zoom: 16 },
-        { duration: 400 }
-      );
+    } else if (coords.length === 1 && cameraRef.current) {
+      cameraRef.current.easeTo({
+        center: [coords[0].longitude, coords[0].latitude],
+        zoom: 16,
+        duration: 400,
+      });
     }
   };
 
   useEffect(() => {
-    if (followUser && userLocation && mapRef.current) {
-      mapRef.current.animateCamera(
-        { center: userLocation, zoom: 17 },
-        { duration: 450 }
-      );
+    if (!mapLibre || !mapStyleUrl) return;
+    if (followUser && userLocation && cameraRef.current) {
+      cameraRef.current.easeTo({
+        center: [userLocation.longitude, userLocation.latitude],
+        zoom: 16,
+        duration: 450,
+      });
       return;
     }
     fitRouteCoordinates();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
+    mapLibre,
+    mapStyleUrl,
     followUser,
     userLocation?.latitude,
     userLocation?.longitude,
@@ -90,20 +203,93 @@ export function RouteMapView({
   ]);
 
   const handleRecenter = () => {
-    if (userLocation && mapRef.current) {
-      mapRef.current.animateCamera(
-        { center: userLocation, zoom: 17 },
-        { duration: 450 }
-      );
+    if (userLocation && cameraRef.current) {
+      cameraRef.current.easeTo({
+        center: [userLocation.longitude, userLocation.latitude],
+        zoom: 16,
+        duration: 450,
+      });
       return;
     }
     fitRouteCoordinates();
   };
 
+  if (!mapLibre || !mapStyleUrl) {
+    const activePos = userLocation ?? origin;
+    const reasonText = !mapLibre
+      ? 'MapLibre native map tiles require an Expo Development Build (Expo Go fallback active).'
+      : `Add EXPO_PUBLIC_AWS_LOCATION_API_KEY in .env.local to load Amazon Location Maps (${awsRegion}).`;
+
+    return (
+      <View
+        accessible
+        accessibilityLabel="Map preview fallback"
+        style={[
+          styles.container,
+          fillParent ? styles.fillParent : { minHeight: height },
+          {
+            backgroundColor: theme.colors.surfaceMuted,
+            borderColor: theme.colors.border,
+            borderWidth: fillParent ? 0 : theme.highContrast ? 2 : 1,
+            borderRadius: fillParent ? 0 : theme.radii.md,
+            padding: theme.spacing.md,
+            justifyContent: 'center',
+          },
+        ]}
+      >
+        <Text
+          style={{
+            color: theme.colors.textPrimary,
+            fontSize: theme.typography.body,
+            fontWeight: theme.typography.weightBold,
+          }}
+        >
+          Amazon Location Map ({awsRegion})
+        </Text>
+        <Text
+          style={{
+            color: theme.colors.textSecondary,
+            fontSize: theme.typography.caption,
+            marginTop: 4,
+          }}
+        >
+          {activePos
+            ? `Start/GPS: ${activePos.latitude.toFixed(4)}, ${activePos.longitude.toFixed(4)}`
+            : 'Start: Not pinned'}{' '}
+          •{' '}
+          {destination
+            ? `End: ${destination.latitude.toFixed(4)}, ${destination.longitude.toFixed(4)}`
+            : 'End: Not pinned'}
+          {polylinePoints?.length ? ` • ${polylinePoints.length} route points` : ''}
+        </Text>
+        <Text
+          style={{
+            color: theme.colors.textSecondary,
+            fontSize: theme.typography.caption,
+            marginTop: 6,
+          }}
+        >
+          {reasonText}
+        </Text>
+      </View>
+    );
+  }
+
+  const { Map, Camera, GeoJSONSource, Layer, UserLocation } = mapLibre;
+  const linePaint: Extract<LayerProps, { type: 'line' }>['paint'] = {
+    'line-color': theme.highContrast ? '#FFD60A' : '#1A73E8',
+    'line-width': 6,
+  };
+  const pinPaint: Extract<LayerProps, { type: 'circle' }>['paint'] = {
+    'circle-radius': 8,
+    'circle-color': ['get', 'color'],
+    'circle-stroke-width': 2,
+    'circle-stroke-color': '#FFFFFF',
+  };
   return (
     <View
       accessible
-      accessibilityLabel="Interactive Google Map"
+      accessibilityLabel="Interactive Amazon Location Map"
       style={[
         styles.container,
         fillParent ? styles.fillParent : { height },
@@ -114,37 +300,49 @@ export function RouteMapView({
         },
       ]}
     >
-      <MapView
+      <Map
         ref={mapRef}
         style={StyleSheet.absoluteFill}
-        initialRegion={initialRegion}
-        mapType="standard"
-        userInterfaceStyle={theme.highContrast ? 'dark' : 'light'}
-        showsUserLocation={showsUserLocation}
-        showsMyLocationButton
-        showsCompass
-        showsBuildings
-        onMapReady={fitRouteCoordinates}
+        mapStyle={mapStyleUrl}
+        compass
+        onDidFinishLoadingStyle={fitRouteCoordinates}
         onPress={(e) => {
-          if (onSelectCoordinate) {
-            onSelectCoordinate(e.nativeEvent.coordinate);
+          if (onSelectCoordinate && e.nativeEvent?.lngLat) {
+            const [longitude, latitude] = e.nativeEvent.lngLat;
+            onSelectCoordinate({ latitude, longitude });
           }
         }}
       >
-        {origin ? (
-          <Marker coordinate={origin} title="Start" pinColor="#0F766E" />
-        ) : null}
-        {destination ? (
-          <Marker coordinate={destination} title="Destination" pinColor="#DC2626" />
-        ) : null}
-        {polylinePoints && polylinePoints.length > 1 ? (
-          <Polyline
-            coordinates={polylinePoints}
-            strokeColor={theme.highContrast ? '#FFD60A' : '#1A73E8'}
-            strokeWidth={6}
+        <Camera
+          ref={cameraRef}
+          initialViewState={{
+            center: [anchor.longitude, anchor.latitude],
+            zoom: followUser ? 16 : 12,
+          }}
+          trackUserLocation={followUser ? 'default' : undefined}
+        />
+
+        {showsUserLocation ? <UserLocation animated accuracy /> : null}
+
+        <GeoJSONSource id="route-line-source" data={routeGeoJson}>
+          <Layer
+            id="route-line-layer"
+            type="line"
+            source="route-line-source"
+            layout={{ 'line-cap': 'round', 'line-join': 'round' }}
+            paint={linePaint}
           />
-        ) : null}
-      </MapView>
+        </GeoJSONSource>
+
+        <GeoJSONSource id="route-pins-source" data={pinsGeoJson}>
+          <Layer
+            id="route-pins-layer"
+            type="circle"
+            source="route-pins-source"
+            paint={pinPaint}
+          />
+        </GeoJSONSource>
+      </Map>
 
       <Pressable
         onPress={handleRecenter}

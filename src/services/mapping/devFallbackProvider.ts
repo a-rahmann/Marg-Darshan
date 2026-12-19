@@ -37,7 +37,7 @@ export function getDevFallbackWeather(): WeatherSummary {
     visibilityMeters: 10000,
     conditionLabel: 'Partly cloudy (Dev Sample)',
     advisory:
-      'Sample weather preview. Live Open-Meteo forecasts connect in Phase 7.',
+      'Sample weather preview. Estimated Open-Meteo forecasts connect in Phase 7.',
     isDevelopmentFallback: true,
     fetchedAt: new Date().toISOString(),
   };

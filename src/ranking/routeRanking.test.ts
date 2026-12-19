@@ -6,7 +6,6 @@ import {
   MobilityPreferences,
   RouteOption,
 } from '../types/domain';
-import { decodePolyline } from '../services/mapping/polyline';
 
 const BASE_MOBILITY: MobilityPreferences = {
   walkingDistanceLimitMeters: 500,
@@ -197,12 +196,16 @@ test('only CONFIRMED and non-expired community reports penalize matching route s
   assert.match(withConfirmed[1].route.recommendationReason, /confirmed community obstacle/i);
 });
 
-test('decodePolyline decodes Google encoded polyline accurately', () => {
-  // Standard Google Routes reference polyline: "_p~iF~ps|U_ulLnnqC_mqNvxq`@"
-  const pts = decodePolyline('_p~iF~ps|U_ulLnnqC_mqNvxq`@');
-  assert.equal(pts.length, 3);
-  assert.ok(Math.abs(pts[0].latitude - 38.5) < 0.001);
-  assert.ok(Math.abs(pts[0].longitude - -120.2) < 0.001);
-  assert.ok(Math.abs(pts[2].latitude - 43.252) < 0.001);
-  assert.ok(Math.abs(pts[2].longitude - -126.453) < 0.001);
+test('RouteOption preserves GeoRoutes polylinePoints coordinate sequence', () => {
+  const route = makeRoute({
+    id: 'geo-line',
+    polylinePoints: [
+      { latitude: 17.385, longitude: 78.4867 },
+      { latitude: 17.4126, longitude: 78.4482 },
+      { latitude: 17.4399, longitude: 78.4983 },
+    ],
+  });
+  assert.equal(route.polylinePoints?.length, 3);
+  assert.equal(route.polylinePoints?.[0].latitude, 17.385);
+  assert.equal(route.polylinePoints?.[2].longitude, 78.4983);
 });

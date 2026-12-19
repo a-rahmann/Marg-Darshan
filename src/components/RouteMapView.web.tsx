@@ -16,7 +16,7 @@ interface RouteMapViewProps {
 }
 
 /**
- * Web fallback for RouteMapView so Metro Web bundles cleanly without native react-native-maps.
+ * Web fallback for RouteMapView so Metro Web bundles cleanly without native MapLibre modules.
  */
 export function RouteMapView({
   origin,
@@ -49,7 +49,7 @@ export function RouteMapView({
           fontWeight: theme.typography.weightBold,
         }}
       >
-        Google Maps View (Android / iOS Native)
+        Amazon Location Map (Android / iOS Development Build)
       </Text>
       <Text
         style={{
