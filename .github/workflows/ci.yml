@@ -33,6 +33,9 @@ jobs:
       - name: Install dependencies
         run: npm install --no-audit --no-fund
 
+      - name: Ensure placeholder amplify_outputs.json for CI checks
+        run: test -f amplify_outputs.json || cp src/services/aws/amplifyOutputsPlaceholder.json amplify_outputs.json
+
       - name: Run unit tests (frontend & backend)
         run: npm test
 
