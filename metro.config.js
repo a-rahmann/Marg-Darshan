@@ -1,3 +1,5 @@
+const fs = require('fs');
+const path = require('path');
 const { getDefaultConfig } = require('expo/metro-config');
 
 /** @type {import('expo/metro-config').MetroConfig} */
@@ -21,5 +23,31 @@ config.resolver.blockList = [
   /node_modules[\\/]@aws-sdk[\\/].*/,
   /\.amplify[\\/].*/,
 ];
+
+const rootOutputsPath = path.join(__dirname, 'amplify_outputs.json');
+const placeholderOutputsPath = path.join(
+  __dirname,
+  'src',
+  'services',
+  'aws',
+  'amplifyOutputsPlaceholder.json'
+);
+
+const upstreamResolveRequest = config.resolver.resolveRequest;
+config.resolver.resolveRequest = (context, moduleName, platform) => {
+  if (
+    moduleName.endsWith('amplify_outputs.json') &&
+    !fs.existsSync(rootOutputsPath)
+  ) {
+    return {
+      filePath: placeholderOutputsPath,
+      type: 'sourceFile',
+    };
+  }
+  if (upstreamResolveRequest) {
+    return upstreamResolveRequest(context, moduleName, platform);
+  }
+  return context.resolveRequest(context, moduleName, platform);
+};
 
 module.exports = config;

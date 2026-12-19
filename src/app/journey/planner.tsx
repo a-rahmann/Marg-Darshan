@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Switch, Text, View } from 'react-native';
 import * as Location from 'expo-location';
 import { router } from 'expo-router';
@@ -21,6 +21,7 @@ import {
   geocodeAddressOnDevice,
   getCurrentCoordinatesOnDevice,
   getMappingProvider,
+  reverseGeocodePlace,
 } from '../../services/mapping/mappingProvider';
 
 const TRANSPORT_MODES: ChoiceItem<TransportMode>[] = [
@@ -56,13 +57,23 @@ const STAIR_CHOICES: ChoiceItem<StairSlopePreference>[] = [
 
 export default function JourneyPlannerScreen() {
   const theme = useAppTheme();
-  const { profile, journeyDraft, updateJourneyDraft } = useAppState();
+  const { profile, favoritePlaces, journeyDraft, updateJourneyDraft } = useAppState();
   const [locLoading, setLocLoading] = useState(false);
   const [searchingPlaces, setSearchingPlaces] = useState(false);
   const [placeResults, setPlaceResults] = useState<PlaceCandidate[]>(DEV_SAMPLE_PLACES);
   const [placeNotice, setPlaceNotice] = useState<string | undefined>();
   const [showMapPicker, setShowMapPicker] = useState(false);
   const [error, setError] = useState('');
+  const suggestTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const suggestReqIdRef = useRef(0);
+
+  useEffect(() => {
+    return () => {
+      if (suggestTimerRef.current) {
+        clearTimeout(suggestTimerRef.current);
+      }
+    };
+  }, []);
 
   const handleUseCurrentGps = async () => {
     setLocLoading(true);
@@ -76,8 +87,12 @@ export default function JourneyPlannerScreen() {
       const pos = await Location.getCurrentPositionAsync({
         accuracy: Location.Accuracy.Balanced,
       });
+      const resolved = await reverseGeocodePlace(
+        { latitude: pos.coords.latitude, longitude: pos.coords.longitude },
+        'Current Location'
+      );
       updateJourneyDraft({
-        originLabel: `GPS (${pos.coords.latitude.toFixed(4)}, ${pos.coords.longitude.toFixed(4)})`,
+        originLabel: resolved.label || resolved.address,
         originLat: pos.coords.latitude,
         originLng: pos.coords.longitude,
       });
@@ -86,6 +101,37 @@ export default function JourneyPlannerScreen() {
     } finally {
       setLocLoading(false);
     }
+  };
+
+  const handleDestinationInput = (destinationQuery: string) => {
+    updateJourneyDraft({ destinationQuery, destination: undefined });
+    if (suggestTimerRef.current) {
+      clearTimeout(suggestTimerRef.current);
+      suggestTimerRef.current = null;
+    }
+    const trimmed = destinationQuery.trim();
+    if (!trimmed) {
+      setPlaceResults(DEV_SAMPLE_PLACES);
+      setPlaceNotice(undefined);
+      setSearchingPlaces(false);
+      return;
+    }
+    setSearchingPlaces(true);
+    suggestTimerRef.current = setTimeout(() => {
+      const reqId = ++suggestReqIdRef.current;
+      void getMappingProvider()
+        .suggestPlaces(trimmed)
+        .then((res) => {
+          if (reqId !== suggestReqIdRef.current) return;
+          setPlaceResults(res.places);
+          setPlaceNotice(res.notice);
+        })
+        .finally(() => {
+          if (reqId === suggestReqIdRef.current) {
+            setSearchingPlaces(false);
+          }
+        });
+    }, 250);
   };
 
   const handleSearchPlaces = async () => {
@@ -189,12 +235,10 @@ export default function JourneyPlannerScreen() {
       <AccessibleInput
         label="Destination"
         value={journeyDraft.destinationQuery}
-        onChangeText={(destinationQuery) =>
-          updateJourneyDraft({ destinationQuery, destination: undefined })
-        }
+        onChangeText={handleDestinationInput}
         onSubmitEditing={() => void handleSearchPlaces()}
         returnKeyType="search"
-        placeholder="Search places or tap Pick on Map"
+        placeholder="Type for suggestions or tap Pick on map"
         error={error}
       />
 
@@ -228,6 +272,8 @@ export default function JourneyPlannerScreen() {
             Tap anywhere on the map to set your destination pin:
           </Text>
           <RouteMapView
+            showLayersButton
+            showRecenterButton
             origin={
               journeyDraft.originLat != null && journeyDraft.originLng != null
                 ? { latitude: journeyDraft.originLat, longitude: journeyDraft.originLng }
@@ -242,16 +288,22 @@ export default function JourneyPlannerScreen() {
                 : undefined
             }
             onSelectCoordinate={(coord) => {
-              const label = `Pinned (${coord.latitude.toFixed(4)}, ${coord.longitude.toFixed(4)})`;
+              const pendingId = `map-pin-${Date.now()}`;
               updateJourneyDraft({
-                destinationQuery: label,
+                destinationQuery: 'Finding place name...',
                 destination: {
-                  id: `map-pin-${Date.now()}`,
-                  label,
-                  address: label,
+                  id: pendingId,
+                  label: 'Selected Destination',
+                  address: `${coord.latitude.toFixed(5)}, ${coord.longitude.toFixed(5)}`,
                   latitude: coord.latitude,
                   longitude: coord.longitude,
                 },
+              });
+              void reverseGeocodePlace(coord, 'Selected Destination').then((resolved) => {
+                updateJourneyDraft({
+                  destinationQuery: resolved.label,
+                  destination: resolved,
+                });
               });
             }}
           />
@@ -284,6 +336,19 @@ export default function JourneyPlannerScreen() {
             }
           />
         ) : null}
+        {favoritePlaces.slice(0, 4).map((fav) => (
+          <AccessibleButton
+            key={`saved-${fav.id}`}
+            label={`Saved • ${fav.label} — ${fav.address}`}
+            variant="outline"
+            onPress={() =>
+              updateJourneyDraft({
+                destination: fav,
+                destinationQuery: fav.label,
+              })
+            }
+          />
+        ))}
         {placeResults.map((p) => (
           <AccessibleButton
             key={p.id}

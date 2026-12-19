@@ -6,6 +6,7 @@ import { ScreenContainer } from '../../components/ScreenContainer';
 import { AccessibleInput } from '../../components/AccessibleInput';
 import { AccessibleButton } from '../../components/AccessibleButton';
 import { StatusBadge } from '../../components/StatusBadge';
+import { reverseGeocodePlace } from '../../services/mapping/mappingProvider';
 import { useAppTheme } from '../../theme/ThemeContext';
 import { useAppState } from '../../context/AppContext';
 
@@ -42,26 +43,8 @@ export default function HomeAddressScreen() {
       const { latitude, longitude } = pos.coords;
       setCoords({ latitude, longitude });
 
-      try {
-        const [place] = await Location.reverseGeocodeAsync({ latitude, longitude });
-        if (place) {
-          const parts = [
-            place.name,
-            place.street,
-            place.district,
-            place.city,
-            place.region,
-            place.postalCode,
-          ].filter(Boolean);
-          if (parts.length > 0) {
-            setFullAddress(parts.join(', '));
-            return;
-          }
-        }
-      } catch {
-        // Reverse geocoding may be unavailable offline or on web; fall back to coordinates label.
-      }
-      setFullAddress(`GPS (${latitude.toFixed(5)}, ${longitude.toFixed(5)})`);
+      const resolved = await reverseGeocodePlace({ latitude, longitude }, 'Home');
+      setFullAddress(resolved.address || resolved.label);
     } catch {
       setError('Could not read GPS location right now. Enter your address manually.');
     } finally {

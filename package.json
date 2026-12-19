@@ -50,7 +50,7 @@
     "web": "expo start --web",
     "typecheck": "tsc --noEmit",
     "lint": "expo lint",
-    "test": "tsc -p tsconfig.test.json && tsc -p amplify/tsconfig.test.json && node --test .tmp-test/ranking/routeRanking.test.js .tmp-test/services/assistant/assistantLogic.test.js .tmp-test-backend/assistantCore.test.js && node -e \"require('fs').rmSync('.tmp-test',{recursive:true,force:true});require('fs').rmSync('.tmp-test-backend',{recursive:true,force:true});\""
+    "test": "tsc -p tsconfig.test.json && tsc -p amplify/tsconfig.test.json && node --test .tmp-test/ranking/routeRanking.test.js .tmp-test/services/assistant/assistantLogic.test.js .tmp-test/services/aws/amazonLocationClient.test.js .tmp-test-backend/assistantCore.test.js && node -e \"require('fs').rmSync('.tmp-test',{recursive:true,force:true});require('fs').rmSync('.tmp-test-backend',{recursive:true,force:true});\""
   },
   "private": true
 }

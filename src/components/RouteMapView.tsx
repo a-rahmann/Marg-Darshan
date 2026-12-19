@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Pressable,
   StyleSheet,
@@ -12,8 +12,14 @@ import type {
   LayerProps,
   MapRef,
 } from '@maplibre/maplibre-react-native';
-import { LatLng } from '../types/domain';
+import { LatLng, MapTypeOption, PlaceCandidate } from '../types/domain';
 import { useAppTheme } from '../theme/ThemeContext';
+import { useAppState } from '../context/AppContext';
+import {
+  fetchNearbyTransitStops,
+  getCurrentCoordinatesOnDevice,
+} from '../services/mapping/mappingProvider';
+import { MapLayersSheet } from './MapLayersSheet';
 
 interface RouteMapViewProps {
   origin?: LatLng;
@@ -25,7 +31,10 @@ interface RouteMapViewProps {
   followUser?: boolean;
   showsUserLocation?: boolean;
   showRecenterButton?: boolean;
+  showLayersButton?: boolean;
+  recenterNonce?: number;
   onSelectCoordinate?: (coord: LatLng) => void;
+  onSelectPlace?: (place: PlaceCandidate) => void;
 }
 
 const DEFAULT_CENTER: LatLng = {
@@ -51,6 +60,23 @@ function loadMapLibreSafely(): MapLibreModule | null {
   }
 }
 
+export function buildAwsMapStyleUrl(
+  awsRegion: string,
+  locationApiKey: string,
+  mapType: MapTypeOption,
+  highContrast: boolean
+): string {
+  if (!locationApiKey) return '';
+  const colorScheme = highContrast ? 'Dark' : 'Light';
+  const query =
+    mapType === 'Standard' || mapType === 'Monochrome'
+      ? `color-scheme=${colorScheme}&variant=Default`
+      : 'variant=Default';
+  return `https://maps.geo.${awsRegion}.amazonaws.com/v2/styles/${mapType}/descriptor?${query}&key=${encodeURIComponent(
+    locationApiKey
+  )}`;
+}
+
 export function RouteMapView({
   origin,
   destination,
@@ -61,11 +87,19 @@ export function RouteMapView({
   followUser = false,
   showsUserLocation = true,
   showRecenterButton = true,
+  showLayersButton = false,
+  recenterNonce = 0,
   onSelectCoordinate,
+  onSelectPlace,
 }: RouteMapViewProps) {
   const theme = useAppTheme();
+  const { profile, favoritePlaces, reports, mapType, mapDetails } = useAppState();
   const mapRef = useRef<MapRef | null>(null);
   const cameraRef = useRef<CameraRef | null>(null);
+  const [layersOpen, setLayersOpen] = useState(false);
+  const [transitStops, setTransitStops] = useState<PlaceCandidate[]>([]);
+  const lastTransitAnchorRef = useRef<LatLng | null>(null);
+  const hasTransitStopsRef = useRef(false);
 
   const awsRegion = process.env.EXPO_PUBLIC_AWS_REGION || 'ap-south-1';
   const locationApiKey =
@@ -75,14 +109,42 @@ export function RouteMapView({
 
   const anchor =
     userLocation ?? destination ?? origin ?? polylinePoints?.[0] ?? DEFAULT_CENTER;
+  const anchorLat = anchor.latitude;
+  const anchorLng = anchor.longitude;
 
-  const mapStyleUrl = useMemo(() => {
-    if (!locationApiKey) return '';
-    const colorScheme = theme.highContrast ? 'Dark' : 'Light';
-    return `https://maps.geo.${awsRegion}.amazonaws.com/v2/styles/Standard/descriptor?color-scheme=${colorScheme}&variant=Default&key=${encodeURIComponent(
-      locationApiKey
-    )}`;
-  }, [awsRegion, locationApiKey, theme.highContrast]);
+  useEffect(() => {
+    if (!mapDetails.showTransitStops) {
+      return;
+    }
+    const prev = lastTransitAnchorRef.current;
+    if (
+      prev &&
+      Math.abs(prev.latitude - anchorLat) < 0.004 &&
+      Math.abs(prev.longitude - anchorLng) < 0.004 &&
+      hasTransitStopsRef.current
+    ) {
+      return;
+    }
+    let active = true;
+    const coord = { latitude: anchorLat, longitude: anchorLng };
+    lastTransitAnchorRef.current = coord;
+    void fetchNearbyTransitStops(coord, 'ALL', 2500).then((res) => {
+      if (active) {
+        hasTransitStopsRef.current = res.places.length > 0;
+        setTransitStops(res.places);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [anchorLat, anchorLng, mapDetails.showTransitStops]);
+
+  const mapStyleUrl = useMemo(
+    () => buildAwsMapStyleUrl(awsRegion, locationApiKey, mapType, theme.highContrast),
+    [awsRegion, locationApiKey, mapType, theme.highContrast]
+  );
+
+  const activePitch = mapDetails.enable3DPitch ? 45 : 0;
 
   const routeGeoJson = useMemo(() => {
     const coords: [number, number][] = (polylinePoints ?? []).map((p) => [
@@ -146,6 +208,89 @@ export function RouteMapView({
     };
   }, [destination, origin, theme.colors.danger, theme.colors.primary]);
 
+  const detailsGeoJson = useMemo(() => {
+    const features: {
+      type: 'Feature';
+      properties: { color: string; radius: number };
+      geometry: { type: 'Point'; coordinates: [number, number] };
+    }[] = [];
+
+    if (mapDetails.showAccessibilityReports) {
+      for (const r of reports) {
+        if (r.verificationStatus === 'RESOLVED' || r.verificationStatus === 'EXPIRED') {
+          continue;
+        }
+        features.push({
+          type: 'Feature',
+          properties: {
+            color: r.verificationStatus === 'CONFIRMED' ? '#D92D20' : '#D97706',
+            radius: 6,
+          },
+          geometry: {
+            type: 'Point',
+            coordinates: [r.longitude, r.latitude],
+          },
+        });
+      }
+    }
+
+    if (mapDetails.showSavedPlaces) {
+      const home = profile.personal.homeAddress;
+      if (home?.latitude != null && home?.longitude != null) {
+        features.push({
+          type: 'Feature',
+          properties: { color: '#7C3AED', radius: 7 },
+          geometry: {
+            type: 'Point',
+            coordinates: [home.longitude, home.latitude],
+          },
+        });
+      }
+      for (const fav of favoritePlaces) {
+        features.push({
+          type: 'Feature',
+          properties: { color: '#7C3AED', radius: 6 },
+          geometry: {
+            type: 'Point',
+            coordinates: [fav.longitude, fav.latitude],
+          },
+        });
+      }
+    }
+
+    if (mapDetails.showTransitStops) {
+      for (const stop of transitStops) {
+        const cat = stop.category?.toLowerCase() ?? '';
+        const color = cat.includes('metro')
+          ? '#0F766E'
+          : cat.includes('rail')
+            ? '#4338CA'
+            : '#0284C7';
+        features.push({
+          type: 'Feature',
+          properties: { color, radius: 6.5 },
+          geometry: {
+            type: 'Point',
+            coordinates: [stop.longitude, stop.latitude],
+          },
+        });
+      }
+    }
+
+    return {
+      type: 'FeatureCollection' as const,
+      features,
+    };
+  }, [
+    favoritePlaces,
+    mapDetails.showAccessibilityReports,
+    mapDetails.showSavedPlaces,
+    mapDetails.showTransitStops,
+    profile.personal.homeAddress,
+    reports,
+    transitStops,
+  ]);
+
   const fitRouteCoordinates = () => {
     const coords: LatLng[] = [];
     if (polylinePoints && polylinePoints.length > 0) {
@@ -153,7 +298,7 @@ export function RouteMapView({
     }
     if (origin) coords.push(origin);
     if (destination) coords.push(destination);
-    if (userLocation) coords.push(userLocation);
+    if (userLocation && coords.length === 0) coords.push(userLocation);
 
     if (coords.length >= 2 && cameraRef.current) {
       let west = coords[0].longitude;
@@ -174,17 +319,20 @@ export function RouteMapView({
       cameraRef.current.easeTo({
         center: [coords[0].longitude, coords[0].latitude],
         zoom: 16,
+        pitch: activePitch,
         duration: 400,
       });
     }
   };
 
+  // Fit route bounds only when route/origin/destination actually change
   useEffect(() => {
     if (!mapLibre || !mapStyleUrl) return;
     if (followUser && userLocation && cameraRef.current) {
       cameraRef.current.easeTo({
         center: [userLocation.longitude, userLocation.latitude],
-        zoom: 16,
+        zoom: 16.5,
+        pitch: activePitch,
         duration: 450,
       });
       return;
@@ -194,9 +342,6 @@ export function RouteMapView({
   }, [
     mapLibre,
     mapStyleUrl,
-    followUser,
-    userLocation?.latitude,
-    userLocation?.longitude,
     origin?.latitude,
     origin?.longitude,
     destination?.latitude,
@@ -204,17 +349,74 @@ export function RouteMapView({
     polylinePoints?.length,
   ]);
 
-  const handleRecenter = () => {
-    if (userLocation && cameraRef.current) {
+  // Smoothly follow GPS updates only while followUser is explicitly enabled
+  useEffect(() => {
+    if (!mapLibre || !mapStyleUrl || !followUser || !userLocation || !cameraRef.current) {
+      return;
+    }
+    cameraRef.current.easeTo({
+      center: [userLocation.longitude, userLocation.latitude],
+      zoom: 16.5,
+      pitch: activePitch,
+      duration: 450,
+    });
+  }, [
+    activePitch,
+    followUser,
+    mapLibre,
+    mapStyleUrl,
+    userLocation,
+  ]);
+
+  // Apply 3D pitch changes cleanly while preserving the current map center
+  useEffect(() => {
+    if (!mapLibre || !mapStyleUrl || !cameraRef.current) return;
+    let active = true;
+    void (async () => {
+      try {
+        const currentCenter = await mapRef.current?.getCenter();
+        if (!active || !cameraRef.current) return;
+        cameraRef.current.easeTo({
+          center: currentCenter ?? [anchor.longitude, anchor.latitude],
+          pitch: activePitch,
+          duration: 350,
+        });
+      } catch {
+        if (active && cameraRef.current) {
+          cameraRef.current.easeTo({
+            center: [anchor.longitude, anchor.latitude],
+            pitch: activePitch,
+            duration: 350,
+          });
+        }
+      }
+    })();
+    return () => {
+      active = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activePitch, mapLibre, mapStyleUrl]);
+
+  const handleRecenter = async () => {
+    const target = userLocation ?? (await getCurrentCoordinatesOnDevice(true));
+    if (target && cameraRef.current) {
       cameraRef.current.easeTo({
-        center: [userLocation.longitude, userLocation.latitude],
-        zoom: 16,
+        center: [target.longitude, target.latitude],
+        zoom: 16.5,
+        pitch: activePitch,
         duration: 450,
       });
       return;
     }
     fitRouteCoordinates();
   };
+
+  // Trigger recenter imperatively when parent increments recenterNonce
+  useEffect(() => {
+    if (recenterNonce <= 0 || !mapLibre || !mapStyleUrl) return;
+    void handleRecenter();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [recenterNonce]);
 
   if (!mapLibre || !mapStyleUrl) {
     const activePos = userLocation ?? origin;
@@ -246,7 +448,7 @@ export function RouteMapView({
             fontWeight: theme.typography.weightBold,
           }}
         >
-          Amazon Location Map ({awsRegion})
+          Amazon Location Map ({awsRegion} • {mapType})
         </Text>
         <Text
           style={{
@@ -288,6 +490,13 @@ export function RouteMapView({
     'circle-stroke-width': 2,
     'circle-stroke-color': '#FFFFFF',
   };
+  const detailsPaint: Extract<LayerProps, { type: 'circle' }>['paint'] = {
+    'circle-radius': ['get', 'radius'],
+    'circle-color': ['get', 'color'],
+    'circle-stroke-width': 2,
+    'circle-stroke-color': '#FFFFFF',
+  };
+
   return (
     <View
       accessible
@@ -309,8 +518,21 @@ export function RouteMapView({
         compass={showRecenterButton}
         onDidFinishLoadingStyle={fitRouteCoordinates}
         onPress={(e) => {
-          if (onSelectCoordinate && e.nativeEvent?.lngLat) {
-            const [longitude, latitude] = e.nativeEvent.lngLat;
+          const coords = e.nativeEvent?.lngLat;
+          if (!Array.isArray(coords) || coords.length < 2) return;
+          const [longitude, latitude] = coords;
+          if (onSelectPlace && mapDetails.showTransitStops && transitStops.length > 0) {
+            const tapped = transitStops.find(
+              (s) =>
+                Math.abs(s.latitude - latitude) < 0.00045 &&
+                Math.abs(s.longitude - longitude) < 0.00045
+            );
+            if (tapped) {
+              onSelectPlace(tapped);
+              return;
+            }
+          }
+          if (onSelectCoordinate) {
             onSelectCoordinate({ latitude, longitude });
           }
         }}
@@ -319,12 +541,22 @@ export function RouteMapView({
           ref={cameraRef}
           initialViewState={{
             center: [anchor.longitude, anchor.latitude],
-            zoom: followUser ? 16 : 12,
+            zoom: followUser ? 16.5 : 13,
+            pitch: activePitch,
           }}
           trackUserLocation={followUser ? 'default' : undefined}
         />
 
         {showsUserLocation ? <UserLocation animated accuracy /> : null}
+
+        <GeoJSONSource id="map-details-source" data={detailsGeoJson}>
+          <Layer
+            id="map-details-layer"
+            type="circle"
+            source="map-details-source"
+            paint={detailsPaint}
+          />
+        </GeoJSONSource>
 
         <GeoJSONSource id="route-line-source" data={routeGeoJson}>
           <Layer
@@ -346,22 +578,43 @@ export function RouteMapView({
         </GeoJSONSource>
       </Map>
 
-      {showRecenterButton ? (
-        <Pressable
-          onPress={handleRecenter}
-          accessibilityRole="button"
-          accessibilityLabel="Recenter map"
-          style={[
-            styles.recenterBtn,
-            {
-              backgroundColor: theme.colors.surface,
-              borderColor: theme.colors.border,
-            },
-          ]}
-        >
-          <Ionicons name="locate" size={20} color={theme.colors.primary} />
-        </Pressable>
-      ) : null}
+      <View pointerEvents="box-none" style={styles.controlsCol}>
+        {showLayersButton ? (
+          <Pressable
+            onPress={() => setLayersOpen(true)}
+            accessibilityRole="button"
+            accessibilityLabel="Map type and details"
+            style={[
+              styles.floatingBtn,
+              {
+                backgroundColor: theme.colors.surface,
+                borderColor: theme.colors.border,
+              },
+            ]}
+          >
+            <Ionicons name="layers-outline" size={20} color={theme.colors.textPrimary} />
+          </Pressable>
+        ) : null}
+
+        {showRecenterButton ? (
+          <Pressable
+            onPress={() => void handleRecenter()}
+            accessibilityRole="button"
+            accessibilityLabel="Recenter map"
+            style={[
+              styles.floatingBtn,
+              {
+                backgroundColor: theme.colors.surface,
+                borderColor: theme.colors.border,
+              },
+            ]}
+          >
+            <Ionicons name="locate" size={20} color={theme.colors.primary} />
+          </Pressable>
+        ) : null}
+      </View>
+
+      <MapLayersSheet visible={layersOpen} onClose={() => setLayersOpen(false)} />
     </View>
   );
 }
@@ -375,10 +628,13 @@ const styles = StyleSheet.create({
   fillParent: {
     flex: 1,
   },
-  recenterBtn: {
+  controlsCol: {
     position: 'absolute',
     right: 12,
     top: 12,
+    gap: 8,
+  },
+  floatingBtn: {
     width: 44,
     height: 44,
     borderRadius: 22,

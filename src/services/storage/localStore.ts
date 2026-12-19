@@ -2,6 +2,8 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   AccessibilityReportRecord,
   FullUserProfile,
+  MapDetailsConfig,
+  MapTypeOption,
   PlaceCandidate,
 } from '../../types/domain';
 
@@ -11,6 +13,8 @@ const KEYS = {
   RECENT_PLACES: 'margdarshan:recent_places:v1',
   FAVORITE_PLACES: 'margdarshan:favorite_places:v1',
   REPORTS: 'margdarshan:reports:v1',
+  MAP_TYPE: 'margdarshan:map_type:v1',
+  MAP_DETAILS: 'margdarshan:map_details:v1',
 };
 
 export interface LocalSession {
@@ -70,4 +74,33 @@ export async function loadLocalReports(): Promise<AccessibilityReportRecord[]> {
 
 export async function saveLocalReports(reports: AccessibilityReportRecord[]): Promise<void> {
   await AsyncStorage.setItem(KEYS.REPORTS, JSON.stringify(reports));
+}
+
+export const DEFAULT_MAP_DETAILS: MapDetailsConfig = {
+  showAccessibilityReports: true,
+  showSavedPlaces: true,
+  showTransitStops: true,
+  enable3DPitch: false,
+};
+
+export async function loadMapType(): Promise<MapTypeOption> {
+  const raw = await AsyncStorage.getItem(KEYS.MAP_TYPE);
+  if (raw === 'Standard' || raw === 'Satellite' || raw === 'Hybrid' || raw === 'Monochrome') {
+    return raw;
+  }
+  return 'Standard';
+}
+
+export async function saveMapType(mapType: MapTypeOption): Promise<void> {
+  await AsyncStorage.setItem(KEYS.MAP_TYPE, mapType);
+}
+
+export async function loadMapDetails(): Promise<MapDetailsConfig> {
+  const raw = await AsyncStorage.getItem(KEYS.MAP_DETAILS);
+  if (!raw) return DEFAULT_MAP_DETAILS;
+  return { ...DEFAULT_MAP_DETAILS, ...(JSON.parse(raw) as Partial<MapDetailsConfig>) };
+}
+
+export async function saveMapDetails(details: MapDetailsConfig): Promise<void> {
+  await AsyncStorage.setItem(KEYS.MAP_DETAILS, JSON.stringify(details));
 }

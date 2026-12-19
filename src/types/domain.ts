@@ -167,6 +167,7 @@ export interface PlaceCandidate {
   latitude: number;
   longitude: number;
   category?: string;
+  distanceMeters?: number;
   imageUrls?: string[];
 }
 
@@ -208,6 +209,16 @@ export interface WeatherSummary {
   advisory?: string;
   isDevelopmentFallback: boolean;
   fetchedAt: string;
+}
+
+export type MapTypeOption = 'Standard' | 'Satellite' | 'Hybrid' | 'Monochrome';
+export type TransitFilterType = 'ALL' | 'BUS' | 'METRO' | 'RAIL';
+
+export interface MapDetailsConfig {
+  showAccessibilityReports: boolean;
+  showSavedPlaces: boolean;
+  showTransitStops: boolean;
+  enable3DPitch: boolean;
 }
 
 export interface ActiveNavigationState {

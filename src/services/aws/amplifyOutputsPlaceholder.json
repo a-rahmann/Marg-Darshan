@@ -1,0 +1,4 @@
+{
+  "_margdarshanPlaceholder": true,
+  "_note": "Used by Metro when root amplify_outputs.json is absent (e.g. gitignored EAS builds before Amplify deployment)."
+}

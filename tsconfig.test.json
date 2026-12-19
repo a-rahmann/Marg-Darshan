@@ -13,6 +13,7 @@
   },
   "include": [
     "src/ranking/routeRanking.test.ts",
-    "src/services/assistant/assistantLogic.test.ts"
+    "src/services/assistant/assistantLogic.test.ts",
+    "src/services/aws/amazonLocationClient.test.ts"
   ]
 }

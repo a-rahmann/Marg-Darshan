@@ -7,6 +7,8 @@ import {
   GenderOption,
   HomeAddress,
   InterfacePreferences,
+  MapDetailsConfig,
+  MapTypeOption,
   MobilityPreferences,
   PlaceCandidate,
   RankingMode,
@@ -17,12 +19,17 @@ import {
 } from '../types/domain';
 import { DEFAULT_INTERFACE_PREFS } from '../theme/ThemeContext';
 import {
+  DEFAULT_MAP_DETAILS,
   loadFavoritePlaces,
   loadLocalReports,
+  loadMapDetails,
+  loadMapType,
   loadRecentPlaces,
   loadStoredProfile,
   saveFavoritePlaces,
   saveLocalReports,
+  saveMapDetails,
+  saveMapType,
   saveRecentPlaces,
   saveStoredProfile,
 } from '../services/storage/localStore';
@@ -100,6 +107,8 @@ interface AppContextValue {
   recentDestinations: PlaceCandidate[];
   favoritePlaces: PlaceCandidate[];
   reports: AccessibilityReportRecord[];
+  mapType: MapTypeOption;
+  mapDetails: MapDetailsConfig;
   journeyDraft: JourneyDraft;
   navigationState: ActiveNavigationState;
   latestComputedRoutes: RouteOption[];
@@ -131,6 +140,9 @@ interface AppContextValue {
   updateJourneyDraft: (patch: Partial<JourneyDraft>) => void;
   addRecentDestination: (place: PlaceCandidate) => Promise<void>;
   toggleFavoritePlace: (place: PlaceCandidate) => Promise<void>;
+  saveSavedPlace: (place: PlaceCandidate) => Promise<void>;
+  updateMapType: (mapType: MapTypeOption) => Promise<void>;
+  updateMapDetails: (patch: Partial<MapDetailsConfig>) => Promise<void>;
   updateNavigationState: (next: ActiveNavigationState) => void;
   clearNavigationState: () => void;
   setLatestComputedRoutes: (routes: RouteOption[]) => void;
@@ -188,6 +200,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [recentDestinations, setRecentDestinations] = useState<PlaceCandidate[]>([]);
   const [favoritePlaces, setFavoritePlaces] = useState<PlaceCandidate[]>([]);
   const [reports, setReports] = useState<AccessibilityReportRecord[]>(SEEDED_COMMUNITY_REPORTS);
+  const [mapType, setMapType] = useState<MapTypeOption>('Standard');
+  const [mapDetails, setMapDetails] = useState<MapDetailsConfig>(DEFAULT_MAP_DETAILS);
   const [journeyDraft, setJourneyDraft] = useState<JourneyDraft>(INITIAL_JOURNEY_DRAFT);
   const [navigationState, setNavigationState] = useState<ActiveNavigationState>(
     INITIAL_NAVIGATION_STATE
@@ -239,11 +253,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     let active = true;
     (async () => {
       try {
-        const [restored, storedRecent, storedFavorites, storedReports] = await Promise.all([
+        const [
+          restored,
+          storedRecent,
+          storedFavorites,
+          storedReports,
+          storedMapType,
+          storedMapDetails,
+        ] = await Promise.all([
           getRestoredSession(),
           loadRecentPlaces(),
           loadFavoritePlaces(),
           loadLocalReports(),
+          loadMapType(),
+          loadMapDetails(),
         ]);
         if (!active) return;
         setSession(restored);
@@ -257,6 +280,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         if (storedReports.length > 0) {
           setReports(storedReports);
         }
+        setMapType(storedMapType);
+        setMapDetails(storedMapDetails);
       } finally {
         if (active) setHydrated(true);
       }
@@ -439,6 +464,26 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     await saveFavoritePlaces(updated);
   };
 
+  const saveSavedPlace = async (place: PlaceCandidate) => {
+    const updated = [
+      place,
+      ...favoritePlaces.filter((f) => f.id !== place.id),
+    ];
+    setFavoritePlaces(updated);
+    await saveFavoritePlaces(updated);
+  };
+
+  const updateMapType = async (nextType: MapTypeOption) => {
+    setMapType(nextType);
+    await saveMapType(nextType);
+  };
+
+  const updateMapDetails = async (patch: Partial<MapDetailsConfig>) => {
+    const next = { ...mapDetails, ...patch };
+    setMapDetails(next);
+    await saveMapDetails(next);
+  };
+
   const updateNavigationState = (next: ActiveNavigationState) => {
     setNavigationState(next);
   };
@@ -496,6 +541,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         recentDestinations,
         favoritePlaces,
         reports,
+        mapType,
+        mapDetails,
         journeyDraft,
         navigationState,
         latestComputedRoutes,
@@ -516,6 +563,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         updateJourneyDraft,
         addRecentDestination,
         toggleFavoritePlace,
+        saveSavedPlace,
+        updateMapType,
+        updateMapDetails,
         updateNavigationState,
         clearNavigationState,
         setLatestComputedRoutes,
