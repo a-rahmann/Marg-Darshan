@@ -12,6 +12,7 @@
     "outDir": ".tmp-test"
   },
   "include": [
-    "src/ranking/routeRanking.test.ts"
+    "src/ranking/routeRanking.test.ts",
+    "src/services/assistant/assistantLogic.test.ts"
   ]
 }

@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import {
   AccessibilityReportRecord,
+  ActiveNavigationState,
   EmergencyContact,
   FullUserProfile,
   HomeAddress,
@@ -99,6 +100,8 @@ interface AppContextValue {
   favoritePlaces: PlaceCandidate[];
   reports: AccessibilityReportRecord[];
   journeyDraft: JourneyDraft;
+  navigationState: ActiveNavigationState;
+  latestComputedRoutes: RouteOption[];
   signIn: (email: string, password: string) => Promise<SignInFlowResult>;
   signUp: (email: string, password: string, fullName: string) => Promise<SignUpFlowResult>;
   confirmSignUp: (email: string, code: string, password?: string) => Promise<void>;
@@ -122,6 +125,9 @@ interface AppContextValue {
   updateJourneyDraft: (patch: Partial<JourneyDraft>) => void;
   addRecentDestination: (place: PlaceCandidate) => Promise<void>;
   toggleFavoritePlace: (place: PlaceCandidate) => Promise<void>;
+  updateNavigationState: (next: ActiveNavigationState) => void;
+  clearNavigationState: () => void;
+  setLatestComputedRoutes: (routes: RouteOption[]) => void;
   selectRouteForNavigation: (route: RouteOption) => Promise<void>;
   addAccessibilityReport: (
     report: Omit<
@@ -139,6 +145,14 @@ const INITIAL_JOURNEY_DRAFT: JourneyDraft = {
   transportMode: 'TRANSIT',
   rankingMode: 'BALANCED',
   overrides: { enabled: false },
+};
+
+const INITIAL_NAVIGATION_STATE: ActiveNavigationState = {
+  isNavigating: false,
+  stepIndex: 0,
+  totalSteps: 0,
+  remainingMeters: 0,
+  remainingMinutes: 0,
 };
 
 const SEEDED_COMMUNITY_REPORTS: AccessibilityReportRecord[] = [
@@ -169,6 +183,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [favoritePlaces, setFavoritePlaces] = useState<PlaceCandidate[]>([]);
   const [reports, setReports] = useState<AccessibilityReportRecord[]>(SEEDED_COMMUNITY_REPORTS);
   const [journeyDraft, setJourneyDraft] = useState<JourneyDraft>(INITIAL_JOURNEY_DRAFT);
+  const [navigationState, setNavigationState] = useState<ActiveNavigationState>(
+    INITIAL_NAVIGATION_STATE
+  );
+  const [latestComputedRoutes, setLatestComputedRoutes] = useState<RouteOption[]>([]);
 
   const hydrateUserProfile = async (activeSession: AppAuthSession) => {
     const cached = await loadStoredProfile();
@@ -409,8 +427,25 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     await saveFavoritePlaces(updated);
   };
 
+  const updateNavigationState = (next: ActiveNavigationState) => {
+    setNavigationState(next);
+  };
+
+  const clearNavigationState = () => {
+    setNavigationState(INITIAL_NAVIGATION_STATE);
+  };
+
   const selectRouteForNavigation = async (route: RouteOption) => {
     setJourneyDraft((prev) => ({ ...prev, selectedRoute: route }));
+    setNavigationState({
+      isNavigating: true,
+      stepIndex: 0,
+      totalSteps: route.steps.length,
+      currentInstruction: route.steps[0]?.instruction,
+      remainingMeters: route.totalDistanceMeters,
+      remainingMinutes: route.durationMinutes,
+      arrivalText: route.arrivalText,
+    });
     if (journeyDraft.destination) {
       await addRecentDestination(journeyDraft.destination);
     }
@@ -450,6 +485,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         favoritePlaces,
         reports,
         journeyDraft,
+        navigationState,
+        latestComputedRoutes,
         signIn,
         signUp,
         confirmSignUp,
@@ -467,6 +504,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         updateJourneyDraft,
         addRecentDestination,
         toggleFavoritePlace,
+        updateNavigationState,
+        clearNavigationState,
+        setLatestComputedRoutes,
         selectRouteForNavigation,
         addAccessibilityReport,
       }}

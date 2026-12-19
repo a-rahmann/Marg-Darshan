@@ -9,7 +9,7 @@ import { useAppState } from '../../context/AppContext';
 
 export default function ArrivalConfirmationScreen() {
   const theme = useAppTheme();
-  const { journeyDraft } = useAppState();
+  const { journeyDraft, clearNavigationState } = useAppState();
   const destinationLabel =
     journeyDraft.destination?.label ||
     journeyDraft.destinationQuery ||
@@ -54,12 +54,18 @@ export default function ArrivalConfirmationScreen() {
       <AccessibleButton
         label="Report an accessibility issue on this route"
         variant="outline"
-        onPress={() => router.replace('/reports/submit')}
+        onPress={() => {
+          clearNavigationState();
+          router.replace('/reports/submit');
+        }}
       />
       <View style={{ height: theme.spacing.sm }} />
       <AccessibleButton
         label="Back to Home Dashboard"
-        onPress={() => router.replace('/(tabs)')}
+        onPress={() => {
+          clearNavigationState();
+          router.replace('/(tabs)');
+        }}
       />
     </ScreenContainer>
   );

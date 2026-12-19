@@ -206,3 +206,13 @@ export interface WeatherSummary {
   isDevelopmentFallback: boolean;
   fetchedAt: string;
 }
+
+export interface ActiveNavigationState {
+  isNavigating: boolean;
+  stepIndex: number;
+  totalSteps: number;
+  currentInstruction?: string;
+  remainingMeters: number;
+  remainingMinutes: number;
+  arrivalText?: string;
+}

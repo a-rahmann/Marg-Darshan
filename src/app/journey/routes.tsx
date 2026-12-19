@@ -19,7 +19,7 @@ const ACCESSIBILITY_BADGE: Record<
   AccessibilityStatus,
   { label: string; tone: 'success' | 'warning' | 'danger' | 'neutral' }
 > = {
-  ACCESSIBLE: { label: 'Accessibility verified', tone: 'success' },
+  ACCESSIBLE: { label: 'Step-free info reported', tone: 'success' },
   PARTIAL: { label: 'Partially accessible', tone: 'warning' },
   NOT_ACCESSIBLE: { label: 'Not accessible (stairs/barrier)', tone: 'danger' },
   UNKNOWN: { label: 'Accessibility: Unknown', tone: 'neutral' },
@@ -32,6 +32,7 @@ export default function RouteComparisonScreen() {
     journeyDraft,
     reports,
     selectRouteForNavigation,
+    setLatestComputedRoutes,
   } = useAppState();
 
   const destinationLabel =
@@ -40,7 +41,7 @@ export default function RouteComparisonScreen() {
     'Selected destination';
 
   const [rawRoutes, setRawRoutes] = useState<RouteOption[]>([]);
-  const [routeSource, setRouteSource] = useState<'GOOGLE_ROUTES_V2' | 'DEVELOPMENT_FALLBACK'>(
+  const [routeSource, setRouteSource] = useState<'AMAZON_LOCATION_ROUTES' | 'DEVELOPMENT_FALLBACK'>(
     'DEVELOPMENT_FALLBACK'
   );
   const [routeNotice, setRouteNotice] = useState<string | undefined>();
@@ -70,6 +71,7 @@ export default function RouteComparisonScreen() {
         });
         if (!active) return;
         setRawRoutes(res.routes);
+        setLatestComputedRoutes(res.routes);
         setRouteSource(res.source);
         setRouteNotice(res.notice);
       } finally {
@@ -90,6 +92,7 @@ export default function RouteComparisonScreen() {
     journeyDraft.overrides.enabled,
     journeyDraft.overrides.preferLessWalking,
     profile.mobility.preferLessWalking,
+    setLatestComputedRoutes,
   ]);
 
   const rankedResults = useMemo(() => {
@@ -155,11 +158,11 @@ export default function RouteComparisonScreen() {
       <View style={{ marginBottom: theme.spacing.sm }}>
         <StatusBadge
           label={
-            routeSource === 'GOOGLE_ROUTES_V2'
-              ? 'Live Google Routes API v2'
+            routeSource === 'AMAZON_LOCATION_ROUTES'
+              ? 'Amazon Location Routes'
               : 'Development Fallback Routes'
           }
-          tone={routeSource === 'GOOGLE_ROUTES_V2' ? 'success' : 'warning'}
+          tone={routeSource === 'AMAZON_LOCATION_ROUTES' ? 'success' : 'warning'}
         />
         {routeNotice ? (
           <Text

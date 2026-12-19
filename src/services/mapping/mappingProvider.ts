@@ -12,7 +12,6 @@ import {
   DEV_SAMPLE_PLACES,
   getDevFallbackRoutes,
 } from './devFallbackProvider';
-import { decodePolyline } from './polyline';
 
 export interface RouteQueryRequest {
   originText: string;
@@ -27,23 +26,19 @@ export interface RouteQueryRequest {
 
 export interface RouteQueryResult {
   routes: RouteOption[];
-  source: 'GOOGLE_ROUTES_V2' | 'DEVELOPMENT_FALLBACK';
+  source: 'AMAZON_LOCATION_ROUTES' | 'DEVELOPMENT_FALLBACK';
   notice?: string;
 }
 
 export interface PlaceSearchResult {
   places: PlaceCandidate[];
-  source: 'GOOGLE_PLACES' | 'DEVELOPMENT_FALLBACK';
+  source: 'AMAZON_LOCATION_PLACES' | 'DEVELOPMENT_FALLBACK';
   notice?: string;
 }
 
 export interface MappingProvider {
   searchPlaces: (query: string) => Promise<PlaceSearchResult>;
   computeRoutes: (request: RouteQueryRequest) => Promise<RouteQueryResult>;
-}
-
-interface RawBackendRoute extends Omit<RouteOption, 'polylinePoints'> {
-  encodedPolyline?: string;
 }
 
 function parseJsonSafe<T>(raw: unknown, fallback: T): T {
@@ -60,7 +55,7 @@ function parseJsonSafe<T>(raw: unknown, fallback: T): T {
   return fallback;
 }
 
-class AmplifyGoogleMappingProvider implements MappingProvider {
+class AmplifyAwsLocationMappingProvider implements MappingProvider {
   async searchPlaces(query: string): Promise<PlaceSearchResult> {
     const trimmed = query.trim();
     if (!trimmed) {
@@ -80,7 +75,7 @@ class AmplifyGoogleMappingProvider implements MappingProvider {
 
         if (!errors?.length && data?.status === 'OK') {
           const parsed = parseJsonSafe<PlaceCandidate[]>(data.placesJson, []);
-          return { places: parsed, source: 'GOOGLE_PLACES' };
+          return { places: parsed, source: 'AMAZON_LOCATION_PLACES' };
         }
         if (data?.status === 'UNCONFIGURED_API_KEY') {
           const geocoded = await geocodeAddressOnDevice(trimmed);
@@ -88,7 +83,7 @@ class AmplifyGoogleMappingProvider implements MappingProvider {
             places: geocoded ? [geocoded, ...filterDevPlaces(trimmed)] : filterDevPlaces(trimmed),
             source: 'DEVELOPMENT_FALLBACK',
             notice:
-              'Google Places key not configured in Lambda yet; showing device-geocoded & sample places.',
+              'Amazon Location GeoPlaces permissions not deployed yet; showing device-geocoded & sample places.',
           };
         }
       } catch {
@@ -101,8 +96,8 @@ class AmplifyGoogleMappingProvider implements MappingProvider {
       places: geocoded ? [geocoded, ...filterDevPlaces(trimmed)] : filterDevPlaces(trimmed),
       source: 'DEVELOPMENT_FALLBACK',
       notice: geocoded
-        ? 'Pinned using device geocoder (connect Google Places API for full autocomplete).'
-        : 'Development fallback places shown. Deploy AWS + Google Places key for live search.',
+        ? 'Pinned using device geocoder (deploy AWS Amplify + GeoPlaces for cloud place search).'
+        : 'Development fallback places shown. Deploy AWS Amplify + GeoPlaces for cloud place search.',
     };
   }
 
@@ -123,20 +118,14 @@ class AmplifyGoogleMappingProvider implements MappingProvider {
         });
 
         if (!errors?.length && data?.status === 'OK') {
-          const rawRoutes = parseJsonSafe<RawBackendRoute[]>(data.routesJson, []);
-          const decoded: RouteOption[] = rawRoutes.map((r) => ({
-            ...r,
-            polylinePoints: r.encodedPolyline
-              ? decodePolyline(r.encodedPolyline)
-              : undefined,
-          }));
-          if (decoded.length > 0) {
-            return { routes: decoded, source: 'GOOGLE_ROUTES_V2' };
+          const routes = parseJsonSafe<RouteOption[]>(data.routesJson, []);
+          if (routes.length > 0) {
+            return { routes, source: 'AMAZON_LOCATION_ROUTES' };
           }
           return {
             routes: [],
-            source: 'GOOGLE_ROUTES_V2',
-            notice: 'No routes returned by Google Routes API for these locations.',
+            source: 'AMAZON_LOCATION_ROUTES',
+            notice: 'No routes returned by Amazon Location GeoRoutes for these locations.',
           };
         }
 
@@ -155,7 +144,7 @@ class AmplifyGoogleMappingProvider implements MappingProvider {
             ),
             source: 'DEVELOPMENT_FALLBACK',
             notice:
-              'Google Routes API key is not configured in Lambda yet; showing sample routes between your pinned locations.',
+              'Amazon Location GeoRoutes is not reachable yet; showing sample routes between your pinned locations.',
           };
         }
       } catch {
@@ -177,7 +166,7 @@ class AmplifyGoogleMappingProvider implements MappingProvider {
       ),
       source: 'DEVELOPMENT_FALLBACK',
       notice:
-        'Sample routes anchored to your coordinates (connect AWS + Google Routes API for live road geometry).',
+        'Sample routes anchored to your coordinates (deploy AWS Amplify + Amazon Location GeoRoutes for calculated route geometry).',
     };
   }
 }
@@ -230,7 +219,7 @@ export async function getCurrentCoordinatesOnDevice(): Promise<LatLng | null> {
   }
 }
 
-const providerInstance: MappingProvider = new AmplifyGoogleMappingProvider();
+const providerInstance: MappingProvider = new AmplifyAwsLocationMappingProvider();
 
 export function getMappingProvider(): MappingProvider {
   return providerInstance;

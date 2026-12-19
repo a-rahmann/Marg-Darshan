@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Text, View } from 'react-native';
+import React, { useMemo, useRef, useState } from 'react';
+import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 import * as Speech from 'expo-speech';
 import { router } from 'expo-router';
 import { ScreenContainer } from '../../components/ScreenContainer';
@@ -9,27 +9,72 @@ import { StatusBadge } from '../../components/StatusBadge';
 import { useAppTheme } from '../../theme/ThemeContext';
 import { useAppState } from '../../context/AppContext';
 import { getSpeechLocale } from '../../i18n';
+import {
+  AssistantChatTurn,
+  ValidatedAssistantAction,
+  askMargdarshanAssistant,
+} from '../../services/assistant/assistantService';
+import {
+  geocodeAddressOnDevice,
+  getMappingProvider,
+} from '../../services/mapping/mappingProvider';
+import { RankedRouteResult, rankRoutes } from '../../ranking/routeRanking';
+import { PlaceCandidate, RouteOption } from '../../types/domain';
 
-interface ChatMessage {
-  id: string;
-  sender: 'USER' | 'ASSISTANT';
-  text: string;
-}
+const QUICK_PROMPTS = [
+  'Find Secunderabad Station',
+  'Plan a route avoiding stairs',
+  'How much distance is remaining?',
+  'Repeat last instruction',
+];
 
 export default function AssistantScreen() {
   const theme = useAppTheme();
-  const { profile, updateJourneyDraft } = useAppState();
+  const {
+    profile,
+    journeyDraft,
+    navigationState,
+    latestComputedRoutes,
+    reports,
+    updateJourneyDraft,
+    setLatestComputedRoutes,
+    selectRouteForNavigation,
+  } = useAppState();
+
   const [input, setInput] = useState('');
-  const [messages, setMessages] = useState<ChatMessage[]>([
+  const [sending, setSending] = useState(false);
+  const [planningAction, setPlanningAction] = useState(false);
+  const [errorText, setErrorText] = useState('');
+  const [sourceBadge, setSourceBadge] = useState<{
+    label: string;
+    tone: 'info' | 'warning' | 'success';
+  }>({
+    label: 'Amazon Bedrock (apac.amazon.nova-lite-v1:0)',
+    tone: 'info',
+  });
+  const [sourceNotice, setSourceNotice] = useState<string | undefined>();
+  const [pendingAction, setPendingAction] =
+    useState<ValidatedAssistantAction | null>(null);
+  const [resolvedRoutes, setResolvedRoutes] = useState<RankedRouteResult[]>([]);
+  const [routePlanNotice, setRoutePlanNotice] = useState<string | undefined>();
+  const msgCounterRef = useRef(0);
+  const nextMessageId = (prefix: 'u' | 'a') => {
+    msgCounterRef.current += 1;
+    return `${prefix}-${msgCounterRef.current}`;
+  };
+
+  const [messages, setMessages] = useState<AssistantChatTurn[]>([
     {
       id: 'welcome-1',
       sender: 'ASSISTANT',
-      text: `Hello${profile.personal.fullName ? ` ${profile.personal.fullName.split(' ')[0]}` : ''}. I am Margdarshan Assistant. Ask me to plan a trip or explain your saved accessibility profile. (Phase 5 connects Amazon Bedrock & "Hey Margdarshan" wake-word.)`,
+      text: `Hello${profile.personal.fullName ? ` ${profile.personal.fullName.split(' ')[0]}` : ''}. Ask me to find a destination, plan an accessible route, explain available routes, or check active navigation.`,
     },
   ]);
 
   const speak = (text: string) => {
-    if (!profile.interfacePrefs.voiceAssistantEnabled) return;
+    if (!profile.interfacePrefs.voiceAssistantEnabled && !profile.interfacePrefs.voiceGuidance) {
+      return;
+    }
     Speech.stop();
     Speech.speak(text, {
       language: getSpeechLocale(profile.personal.preferredLanguage),
@@ -37,36 +82,197 @@ export default function AssistantScreen() {
     });
   };
 
-  const handleSend = () => {
-    const trimmed = input.trim();
-    if (!trimmed) return;
-    const userMsg: ChatMessage = {
-      id: `u-${Date.now()}`,
+  const handleSend = async (overrideText?: string) => {
+    const trimmed = (overrideText ?? input).trim();
+    if (!trimmed || sending) return;
+
+    setErrorText('');
+    setRoutePlanNotice(undefined);
+    const userMsg: AssistantChatTurn = {
+      id: nextMessageId('u'),
       sender: 'USER',
       text: trimmed,
     };
+    const nextHistory = [...messages, userMsg];
+    setMessages(nextHistory);
+    if (!overrideText) setInput('');
+    setSending(true);
 
-    const lower = trimmed.toLowerCase();
-    let reply =
-      'I can open the Journey Planner with your saved accessibility profile or read your current mobility limits. Live conversational routing via Bedrock connects in Phase 5.';
+    try {
+      const outcome = await askMargdarshanAssistant({
+        message: trimmed,
+        history: nextHistory,
+        profile,
+        journeyDraft,
+        navigationState,
+        latestComputedRoutes,
+      });
 
-    if (lower.includes('profile') || lower.includes('walk') || lower.includes('stair')) {
-      reply = `Your saved profile limits walking to ${profile.mobility.walkingDistanceLimitMeters}m, stair preference "${profile.mobility.stairPreference}", and mobility aid "${profile.mobility.mobilityAid}".`;
-    } else if (lower.includes('route') || lower.includes('go to') || lower.includes('plan')) {
-      updateJourneyDraft({ destinationQuery: trimmed });
-      reply =
-        'I have pre-filled your request in the Smart Journey Planner. Tap "Open Journey Planner" below to compare routes.';
+      const botMsg: AssistantChatTurn = {
+        id: nextMessageId('a'),
+        sender: 'ASSISTANT',
+        text: outcome.reply,
+      };
+      setMessages((prev) => [...prev, botMsg]);
+      setSourceBadge(
+        outcome.source === 'BEDROCK_CONVERSE'
+          ? { label: 'Amazon Bedrock (Nova Lite APAC)', tone: 'success' }
+          : { label: 'Offline Assistant Fallback', tone: 'warning' }
+      );
+      setSourceNotice(outcome.notice);
+
+      if (
+        outcome.action.type === 'PLAN_ROUTE' ||
+        outcome.action.type === 'SEARCH_DESTINATION'
+      ) {
+        setPendingAction(outcome.action);
+        setResolvedRoutes([]);
+      } else {
+        setPendingAction(null);
+      }
+
+      speak(outcome.reply);
+    } catch (err) {
+      setErrorText(
+        err instanceof Error ? err.message : 'Unable to reach assistant right now.'
+      );
+    } finally {
+      setSending(false);
     }
-
-    const botMsg: ChatMessage = {
-      id: `a-${Date.now() + 1}`,
-      sender: 'ASSISTANT',
-      text: reply,
-    };
-    setMessages((prev) => [...prev, userMsg, botMsg]);
-    setInput('');
-    speak(reply);
   };
+
+  const handleConfirmRouteAction = async () => {
+    if (!pendingAction || planningAction) return;
+    setPlanningAction(true);
+    setErrorText('');
+    setRoutePlanNotice(undefined);
+
+    try {
+      const destQuery =
+        pendingAction.destinationQuery ||
+        journeyDraft.destination?.label ||
+        journeyDraft.destinationQuery ||
+        '';
+      const originLabel = pendingAction.originText || journeyDraft.originLabel;
+      const transportMode = pendingAction.transportMode || journeyDraft.transportMode;
+      const rankingMode = pendingAction.rankingMode || journeyDraft.rankingMode;
+
+      const overrides = {
+        ...journeyDraft.overrides,
+        enabled:
+          journeyDraft.overrides.enabled ||
+          Boolean(pendingAction.preferLessWalking) ||
+          Boolean(pendingAction.avoidStairs) ||
+          Boolean(pendingAction.avoidSteepSlopes),
+        ...(pendingAction.preferLessWalking ? { preferLessWalking: true } : {}),
+        ...(pendingAction.avoidStairs ? { stairPreference: 'NO' as const } : {}),
+        ...(pendingAction.avoidSteepSlopes ? { slopePreference: 'NO' as const } : {}),
+      };
+
+      const provider = getMappingProvider();
+      let pickedDestination: PlaceCandidate | undefined = journeyDraft.destination;
+
+      if (destQuery) {
+        const searchRes = await provider.searchPlaces(destQuery);
+        if (searchRes.places.length > 0) {
+          pickedDestination = searchRes.places[0];
+        } else {
+          pickedDestination = (await geocodeAddressOnDevice(destQuery)) ?? undefined;
+        }
+      }
+
+      if (!pickedDestination && !destQuery) {
+        setErrorText('Please specify a destination name first.');
+        return;
+      }
+
+      updateJourneyDraft({
+        originLabel,
+        destinationQuery: destQuery || pickedDestination?.label || '',
+        ...(pickedDestination ? { destination: pickedDestination } : {}),
+        transportMode,
+        rankingMode,
+        overrides,
+      });
+
+      if (pendingAction.type === 'SEARCH_DESTINATION' && pickedDestination) {
+        const msg: AssistantChatTurn = {
+          id: nextMessageId('a'),
+          sender: 'ASSISTANT',
+          text: `Found destination "${pickedDestination.label}" (${pickedDestination.address || 'Coordinates pinned'}). You can open Journey Planner or tap below to calculate routes.`,
+        };
+        setMessages((prev) => [...prev, msg]);
+        setPendingAction({
+          ...pendingAction,
+          type: 'PLAN_ROUTE',
+          destinationQuery: pickedDestination.label,
+        });
+        speak(msg.text);
+        return;
+      }
+
+      const routeRes = await provider.computeRoutes({
+        originText: originLabel,
+        destinationText: pickedDestination?.label || destQuery,
+        originLat: journeyDraft.originLat,
+        originLng: journeyDraft.originLng,
+        destinationLat: pickedDestination?.latitude,
+        destinationLng: pickedDestination?.longitude,
+        transportMode,
+        preferLessWalking:
+          overrides.enabled && overrides.preferLessWalking != null
+            ? overrides.preferLessWalking
+            : profile.mobility.preferLessWalking,
+      });
+
+      setLatestComputedRoutes(routeRes.routes);
+      const ranked = rankRoutes(
+        routeRes.routes,
+        profile.mobility,
+        rankingMode,
+        reports,
+        overrides
+      );
+      setResolvedRoutes(ranked);
+      setRoutePlanNotice(routeRes.notice);
+      setPendingAction(null);
+
+      const summaryReply =
+        ranked.length > 0
+          ? `Found ${ranked.length} route option(s) to ${pickedDestination?.label || destQuery} via ${routeRes.source === 'AMAZON_LOCATION_ROUTES' ? 'Amazon Location' : 'Development Fallback'}.`
+          : `No routes were returned for ${pickedDestination?.label || destQuery}.`;
+      setMessages((prev) => [
+        ...prev,
+        { id: nextMessageId('a'), sender: 'ASSISTANT', text: summaryReply },
+      ]);
+      speak(summaryReply);
+    } catch (err) {
+      setErrorText(
+        err instanceof Error ? err.message : 'Route calculation failed.'
+      );
+    } finally {
+      setPlanningAction(false);
+    }
+  };
+
+  const handleStartSuggestedRoute = async (route: RouteOption) => {
+    await selectRouteForNavigation(route);
+    router.push('/journey/navigate');
+  };
+
+  const actionPreviewLabel = useMemo(() => {
+    if (!pendingAction) return '';
+    const bits: string[] = [];
+    if (pendingAction.destinationQuery) {
+      bits.push(`Destination: ${pendingAction.destinationQuery}`);
+    }
+    if (pendingAction.transportMode) {
+      bits.push(`Mode: ${pendingAction.transportMode}`);
+    }
+    if (pendingAction.avoidStairs) bits.push('Avoid stairs');
+    if (pendingAction.preferLessWalking) bits.push('Less walking');
+    return bits.join(' • ') || 'Open trip calculation';
+  }, [pendingAction]);
 
   return (
     <ScreenContainer showDevNotice>
@@ -80,14 +286,72 @@ export default function AssistantScreen() {
       >
         Margdarshan Assistant
       </Text>
-      <View style={{ marginTop: 6, marginBottom: theme.spacing.md }}>
-        <StatusBadge
-          label={`Wake-word "Hey Margdarshan": ${profile.interfacePrefs.wakeWordEnabled ? 'Opted in (Phase 5)' : 'Disabled'}`}
-          tone="info"
-        />
+      <View
+        style={{
+          flexDirection: 'row',
+          flexWrap: 'wrap',
+          gap: 8,
+          marginTop: 6,
+          marginBottom: theme.spacing.sm,
+        }}
+      >
+        <StatusBadge label={sourceBadge.label} tone={sourceBadge.tone} />
+        {navigationState.isNavigating ? (
+          <StatusBadge
+            label={`Active Nav: ${navigationState.remainingMeters}m left`}
+            tone="info"
+          />
+        ) : null}
       </View>
 
-      <View style={{ gap: theme.spacing.sm, marginBottom: theme.spacing.lg }}>
+      {sourceNotice ? (
+        <Text
+          style={{
+            color: theme.colors.textSecondary,
+            fontSize: theme.typography.caption,
+            marginBottom: theme.spacing.md,
+          }}
+        >
+          {sourceNotice}
+        </Text>
+      ) : null}
+
+      <View
+        style={{
+          flexDirection: 'row',
+          flexWrap: 'wrap',
+          gap: 8,
+          marginBottom: theme.spacing.md,
+        }}
+      >
+        {QUICK_PROMPTS.map((q) => (
+          <Pressable
+            key={q}
+            onPress={() => void handleSend(q)}
+            disabled={sending}
+            accessibilityRole="button"
+            style={{
+              backgroundColor: theme.colors.surfaceMuted,
+              borderColor: theme.colors.border,
+              borderWidth: 1,
+              borderRadius: theme.radii.md,
+              paddingHorizontal: 10,
+              paddingVertical: 6,
+            }}
+          >
+            <Text
+              style={{
+                color: theme.colors.textPrimary,
+                fontSize: theme.typography.caption,
+              }}
+            >
+              {q}
+            </Text>
+          </Pressable>
+        ))}
+      </View>
+
+      <View style={{ gap: theme.spacing.sm, marginBottom: theme.spacing.md }}>
         {messages.map((m) => (
           <View
             key={m.id}
@@ -120,14 +384,173 @@ export default function AssistantScreen() {
         ))}
       </View>
 
+      {sending ? (
+        <View
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 8,
+            marginBottom: theme.spacing.md,
+          }}
+        >
+          <ActivityIndicator size="small" color={theme.colors.primary} />
+          <Text
+            style={{
+              color: theme.colors.textSecondary,
+              fontSize: theme.typography.caption,
+            }}
+          >
+            Contacting assistant...
+          </Text>
+        </View>
+      ) : null}
+
+      {errorText ? (
+        <Text
+          accessibilityRole="alert"
+          style={{
+            color: theme.colors.danger,
+            fontSize: theme.typography.caption,
+            marginBottom: theme.spacing.md,
+          }}
+        >
+          {errorText}
+        </Text>
+      ) : null}
+
+      {pendingAction ? (
+        <View
+          style={{
+            backgroundColor: theme.colors.accentSurface,
+            borderColor: theme.colors.primary,
+            borderWidth: 1.5,
+            borderRadius: theme.radii.md,
+            padding: theme.spacing.md,
+            marginBottom: theme.spacing.md,
+          }}
+        >
+          <Text
+            style={{
+              color: theme.colors.textPrimary,
+              fontSize: theme.typography.body,
+              fontWeight: theme.typography.weightBold,
+            }}
+          >
+            Confirm Journey Request
+          </Text>
+          <Text
+            style={{
+              color: theme.colors.textSecondary,
+              fontSize: theme.typography.caption,
+              marginTop: 4,
+              marginBottom: theme.spacing.sm,
+            }}
+          >
+            {actionPreviewLabel}
+          </Text>
+          <AccessibleButton
+            label={
+              planningAction
+                ? 'Calculating routes...'
+                : pendingAction.type === 'SEARCH_DESTINATION'
+                  ? 'Confirm & Find Destination'
+                  : 'Confirm & Calculate Routes'
+            }
+            disabled={planningAction}
+            onPress={() => void handleConfirmRouteAction()}
+          />
+          <View style={{ height: theme.spacing.xs }} />
+          <AccessibleButton
+            label="Dismiss"
+            variant="outline"
+            onPress={() => setPendingAction(null)}
+          />
+        </View>
+      ) : null}
+
+      {resolvedRoutes.length > 0 ? (
+        <View style={{ marginBottom: theme.spacing.md, gap: theme.spacing.sm }}>
+          {routePlanNotice ? (
+            <Text
+              style={{
+                color: theme.colors.textSecondary,
+                fontSize: theme.typography.caption,
+              }}
+            >
+              {routePlanNotice}
+            </Text>
+          ) : null}
+          {resolvedRoutes.slice(0, 2).map((item) => (
+            <View
+              key={item.route.id}
+              style={{
+                backgroundColor: theme.colors.surface,
+                borderColor: theme.colors.border,
+                borderWidth: 1,
+                borderRadius: theme.radii.md,
+                padding: theme.spacing.md,
+              }}
+            >
+              <Text
+                style={{
+                  color: theme.colors.textPrimary,
+                  fontSize: theme.typography.body,
+                  fontWeight: theme.typography.weightBold,
+                }}
+              >
+                {item.route.summary}
+              </Text>
+              <Text
+                style={{
+                  color: theme.colors.textSecondary,
+                  fontSize: theme.typography.caption,
+                  marginTop: 4,
+                }}
+              >
+                {item.route.durationMinutes} min • {item.route.walkingDistanceMeters}m walk •{' '}
+                {item.route.accessibilityStatus}
+              </Text>
+              <Text
+                style={{
+                  color: item.excluded ? theme.colors.danger : theme.colors.primary,
+                  fontSize: theme.typography.caption,
+                  marginTop: 4,
+                }}
+              >
+                {item.excluded
+                  ? `Excluded: ${item.exclusionReason}`
+                  : item.route.recommendationReason}
+              </Text>
+              {!item.excluded ? (
+                <View style={{ marginTop: theme.spacing.sm }}>
+                  <AccessibleButton
+                    label="Start Navigation"
+                    onPress={() => void handleStartSuggestedRoute(item.route)}
+                  />
+                </View>
+              ) : null}
+            </View>
+          ))}
+          <AccessibleButton
+            label="Compare All Routes"
+            variant="outline"
+            onPress={() => router.push('/journey/routes')}
+          />
+        </View>
+      ) : null}
+
       <AccessibleInput
         label="Ask Margdarshan Assistant"
         value={input}
         onChangeText={setInput}
-        placeholder="e.g., Plan a step-free route to Secunderabad Station"
-        onSubmitEditing={handleSend}
+        placeholder="e.g., Plan a route avoiding stairs to Secunderabad Station"
+        onSubmitEditing={() => void handleSend()}
       />
-      <AccessibleButton label="Send message" onPress={handleSend} />
+      <AccessibleButton
+        label={sending ? 'Sending...' : 'Send message'}
+        disabled={sending || !input.trim()}
+        onPress={() => void handleSend()}
+      />
       <View style={{ height: theme.spacing.sm }} />
       <AccessibleButton
         label="Open Journey Planner"

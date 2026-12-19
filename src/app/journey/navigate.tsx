@@ -58,7 +58,8 @@ function CompactMapButton({
 
 export default function LiveNavigationScreen() {
   const theme = useAppTheme();
-  const { profile, journeyDraft } = useAppState();
+  const { profile, journeyDraft, updateNavigationState, clearNavigationState } =
+    useAppState();
   const route = journeyDraft.selectedRoute;
   const [stepIndex, setStepIndex] = useState(0);
   const [userGps, setUserGps] = useState<LatLng | undefined>(
@@ -102,6 +103,27 @@ export default function LiveNavigationScreen() {
       sub?.remove();
     };
   }, []);
+
+  useEffect(() => {
+    if (!route) return;
+    const nextStep = route.steps[stepIndex] ?? route.steps[0];
+    const remaining = route.steps.slice(stepIndex);
+    const meters = remaining.reduce((acc, s) => acc + s.distanceMeters, 0);
+    const minutes = Math.max(
+      1,
+      Math.round(remaining.reduce((acc, s) => acc + s.durationSeconds, 0) / 60)
+    );
+    updateNavigationState({
+      isNavigating: true,
+      stepIndex,
+      totalSteps: route.steps.length,
+      currentInstruction: nextStep?.instruction,
+      remainingMeters: meters,
+      remainingMinutes: minutes,
+      arrivalText: route.arrivalText,
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [route?.id, stepIndex]);
 
   if (!route) {
     return (
@@ -284,7 +306,7 @@ export default function LiveNavigationScreen() {
         </View>
       </View>
 
-      {/* Remaining ~2/3: Interactive Google Map + compact floating controls */}
+      {/* Remaining ~2/3: Interactive Amazon Location Map + compact floating controls */}
       <View style={styles.mapTwoThirds}>
         <RouteMapView
           fillParent
@@ -326,7 +348,10 @@ export default function LiveNavigationScreen() {
           <CompactMapButton
             icon="close"
             label="End"
-            onPress={() => router.replace('/(tabs)')}
+            onPress={() => {
+              clearNavigationState();
+              router.replace('/(tabs)');
+            }}
             backgroundColor={theme.colors.danger}
             textColor="#FFFFFF"
             accessibilityHint="Ends live navigation and returns home"
