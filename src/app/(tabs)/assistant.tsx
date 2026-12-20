@@ -1,12 +1,18 @@
 import React, { useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, Switch, Text, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Animated,
+  Pressable,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
 import * as Speech from 'expo-speech';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { useVoiceRecognition } from '../../services/voice/speechRecognitionService';
 import {
   buildWakeAcknowledgement,
-  getWakeWordStatus,
   isWakeWordOnly,
   speakAssistantResponse,
   stopAllVoiceOutput,
@@ -18,7 +24,6 @@ import {
   executeAppAction,
 } from '../../services/assistant/appActionRegistry';
 import { ScreenContainer } from '../../components/ScreenContainer';
-import { AccessibleInput } from '../../components/AccessibleInput';
 import { AccessibleButton } from '../../components/AccessibleButton';
 import { StatusBadge } from '../../components/StatusBadge';
 import { useAppTheme } from '../../theme/ThemeContext';
@@ -74,8 +79,8 @@ export default function AssistantScreen() {
   const [sending, setSending] = useState(false);
   const [speaking, setSpeaking] = useState(false);
   const [twoWayVoice, setTwoWayVoice] = useState(true);
-  const wakeStatus = useMemo(() => getWakeWordStatus(), []);
   const t = getTranslations(profile.personal.preferredLanguage);
+  const [waveAnim] = useState(() => new Animated.Value(0.4));
   const [planningAction, setPlanningAction] = useState(false);
   const [errorText, setErrorText] = useState('');
   const [sourceBadge, setSourceBadge] = useState<{
@@ -152,6 +157,52 @@ export default function AssistantScreen() {
       setErrorText(msg);
     },
   });
+
+  React.useEffect(() => {
+    if (!voice.listening) {
+      waveAnim.setValue(0.4);
+      return;
+    }
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(waveAnim, {
+          toValue: 1,
+          duration: 450,
+          useNativeDriver: true,
+        }),
+        Animated.timing(waveAnim, {
+          toValue: 0.35,
+          duration: 450,
+          useNativeDriver: true,
+        }),
+      ])
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [voice.listening, waveAnim]);
+
+  React.useEffect(() => {
+    if (!voice.listening) {
+      waveAnim.setValue(0.4);
+      return;
+    }
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(waveAnim, {
+          toValue: 1,
+          duration: 450,
+          useNativeDriver: true,
+        }),
+        Animated.timing(waveAnim, {
+          toValue: 0.35,
+          duration: 450,
+          useNativeDriver: true,
+        }),
+      ])
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [voice.listening, waveAnim]);
 
   React.useEffect(() => {
     if (!twoWayVoice || !voice.available || voice.listening || speaking || sending) {
@@ -453,17 +504,70 @@ export default function AssistantScreen() {
   }, [pendingAction]);
 
   return (
-    <ScreenContainer showDevNotice>
-      <Text
-        accessibilityRole="header"
+    <ScreenContainer contentStyle={{ paddingBottom: 100 }}>
+      <View
         style={{
-          color: theme.colors.textPrimary,
-          fontSize: theme.typography.title,
-          fontWeight: theme.typography.weightBold,
+          flexDirection: 'row',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 10,
         }}
       >
-        Margdarshan Assistant
-      </Text>
+        <Text
+          accessibilityRole="header"
+          style={{
+            flex: 1,
+            color: theme.colors.textPrimary,
+            fontSize: theme.typography.title,
+            fontWeight: theme.typography.weightBold,
+          }}
+        >
+          {t.assistant.title}
+        </Text>
+
+        <Pressable
+          onPress={() => {
+            const next = !twoWayVoice;
+            setTwoWayVoice(next);
+            if (!next) {
+              voice.stopListening();
+              Speech.stop();
+              setSpeaking(false);
+            }
+          }}
+          accessibilityRole="switch"
+          accessibilityState={{ checked: twoWayVoice }}
+          accessibilityLabel="Toggle 2-way voice conversation"
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 5,
+            paddingHorizontal: 10,
+            paddingVertical: 6,
+            borderRadius: 99,
+            backgroundColor: twoWayVoice
+              ? theme.colors.accentSurface
+              : theme.colors.surfaceMuted,
+            borderWidth: 1,
+            borderColor: twoWayVoice ? theme.colors.primary : theme.colors.border,
+          }}
+        >
+          <Ionicons
+            name={twoWayVoice ? 'volume-high' : 'volume-mute-outline'}
+            size={15}
+            color={twoWayVoice ? theme.colors.primary : theme.colors.textSecondary}
+          />
+          <Text
+            style={{
+              fontSize: 11.5,
+              fontWeight: '700',
+              color: twoWayVoice ? theme.colors.primary : theme.colors.textSecondary,
+            }}
+          >
+            {twoWayVoice ? 'Voice ON' : 'Voice OFF'}
+          </Text>
+        </Pressable>
+      </View>
       <View
         style={{
           flexDirection: 'row',
@@ -717,148 +821,163 @@ export default function AssistantScreen() {
         </View>
       ) : null}
 
+      {voice.listening ? (
+        <View
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 6,
+            paddingVertical: 8,
+            marginBottom: theme.spacing.sm,
+            borderRadius: theme.radii.md,
+            backgroundColor: theme.colors.accentSurface,
+          }}
+        >
+          {[0.6, 1, 0.75, 0.9, 0.5].map((h, i) => (
+            <Animated.View
+              key={i}
+              style={{
+                width: 4,
+                height: 20 * h,
+                borderRadius: 2,
+                backgroundColor: theme.colors.primary,
+                transform: [{ scaleY: waveAnim }],
+              }}
+            />
+          ))}
+          <Text
+            style={{
+              marginLeft: 8,
+              color: theme.colors.primary,
+              fontSize: 12.5,
+              fontWeight: '700',
+            }}
+          >
+            {t.assistant.listening}
+          </Text>
+        </View>
+      ) : null}
+
+      {speaking ? (
+        <Pressable
+          onPress={() => {
+            stopAllVoiceOutput();
+            setSpeaking(false);
+          }}
+          accessibilityRole="button"
+          accessibilityLabel="Stop speaking"
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 6,
+            paddingVertical: 8,
+            marginBottom: theme.spacing.sm,
+            borderRadius: theme.radii.md,
+            backgroundColor: theme.colors.danger,
+          }}
+        >
+          <Ionicons name="volume-mute" size={18} color="#FFFFFF" />
+          <Text style={{ color: '#FFFFFF', fontSize: 12.5, fontWeight: '700' }}>
+            Stop Speaking
+          </Text>
+        </Pressable>
+      ) : null}
+
+      {/* Inline input box with integrated mic & send button */}
       <View
         style={{
           flexDirection: 'row',
           alignItems: 'center',
-          justifyContent: 'space-between',
           backgroundColor: theme.colors.surface,
-          borderColor: theme.colors.border,
-          borderWidth: 1,
-          borderRadius: theme.radii.md,
-          paddingHorizontal: 14,
-          paddingVertical: 10,
+          borderColor: theme.colors.primary,
+          borderWidth: 1.5,
+          borderRadius: 26,
+          paddingLeft: 14,
+          paddingRight: 6,
+          minHeight: 50,
           marginBottom: theme.spacing.sm,
         }}
       >
-        <View style={{ flex: 1, paddingRight: 10 }}>
-          <Text
-            style={{
-              color: theme.colors.textPrimary,
-              fontSize: theme.typography.body,
-              fontWeight: theme.typography.weightBold,
-            }}
-          >
-            {t.assistant.twoWayVoice}
-          </Text>
-          <Text
-            style={{
-              color: theme.colors.textSecondary,
-              fontSize: theme.typography.caption,
-            }}
-          >
-            {t.assistant.twoWayVoiceSub}
-          </Text>
-        </View>
-        <Switch
-          accessibilityLabel="Toggle two way voice conversation"
-          value={twoWayVoice}
-          onValueChange={(val) => {
-            setTwoWayVoice(val);
-            if (!val) {
+        <TextInput
+          value={input}
+          onChangeText={setInput}
+          onFocus={() => {
+            if (voice.listening) {
               voice.stopListening();
-              Speech.stop();
             }
           }}
+          placeholder={t.assistant.askPlaceholder}
+          placeholderTextColor={theme.colors.textSecondary}
+          returnKeyType="send"
+          onSubmitEditing={() => void handleSend()}
+          style={{
+            flex: 1,
+            color: theme.colors.textPrimary,
+            fontSize: theme.typography.body,
+            paddingVertical: 10,
+          }}
         />
+        <Pressable
+          onPress={() => {
+            stopAllVoiceOutput();
+            setSpeaking(false);
+            if (voice.listening) {
+              voice.stopListening();
+            } else {
+              void voice.startListening();
+            }
+          }}
+          accessibilityRole="button"
+          accessibilityLabel={voice.listening ? 'Stop listening' : 'Speak to assistant'}
+          style={{
+            width: 36,
+            height: 36,
+            borderRadius: 18,
+            alignItems: 'center',
+            justifyContent: 'center',
+            marginRight: 4,
+            backgroundColor: voice.listening
+              ? theme.colors.danger
+              : theme.colors.accentSurface,
+          }}
+        >
+          <Ionicons
+            name={voice.listening ? 'stop' : 'mic-outline'}
+            size={18}
+            color={voice.listening ? '#FFFFFF' : theme.colors.primary}
+          />
+        </Pressable>
+        <Pressable
+          onPress={() => void handleSend()}
+          disabled={sending || !input.trim()}
+          accessibilityRole="button"
+          accessibilityLabel={t.assistant.sendMessage}
+          style={{
+            width: 38,
+            height: 38,
+            borderRadius: 19,
+            alignItems: 'center',
+            justifyContent: 'center',
+            backgroundColor:
+              sending || !input.trim()
+                ? theme.colors.surfaceMuted
+                : theme.colors.primary,
+          }}
+        >
+          <Ionicons
+            name="arrow-up"
+            size={18}
+            color={
+              sending || !input.trim()
+                ? theme.colors.textSecondary
+                : theme.colors.primaryText
+            }
+          />
+        </Pressable>
       </View>
 
-        <Text
-          style={{
-            color: theme.colors.textSecondary,
-            fontSize: 11.5,
-            marginBottom: 8,
-          }}
-        >
-          Wake word: {wakeStatus.note}
-        </Text>
-
-        <View
-          style={{
-            flexDirection: 'row',
-            gap: 8,
-            marginBottom: theme.spacing.sm,
-          }}
-        >
-          <Pressable
-            onPress={() => {
-              stopAllVoiceOutput();
-              setSpeaking(false);
-              if (voice.listening) {
-                voice.stopListening();
-              } else {
-                void voice.startListening();
-              }
-            }}
-            accessibilityRole="button"
-            accessibilityLabel={voice.listening ? 'Stop listening' : 'Speak to assistant'}
-            style={({ pressed }) => ({
-              flex: 1,
-              flexDirection: 'row',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: 10,
-              minHeight: 52,
-              borderRadius: theme.radii.md,
-              backgroundColor: voice.listening
-                ? theme.colors.danger
-                : theme.colors.accentSurface,
-              borderColor: voice.listening ? theme.colors.danger : theme.colors.primary,
-              borderWidth: 1.5,
-              opacity: pressed ? 0.85 : 1,
-            })}
-          >
-            <Ionicons
-              name={voice.listening ? 'stop-circle-outline' : 'mic'}
-              size={22}
-              color={voice.listening ? '#FFFFFF' : theme.colors.primary}
-            />
-            <Text
-              style={{
-                color: voice.listening ? '#FFFFFF' : theme.colors.primary,
-                fontSize: theme.typography.body,
-                fontWeight: theme.typography.weightBold,
-              }}
-            >
-              {voice.listening ? t.assistant.listening : t.assistant.tapToSpeak}
-            </Text>
-          </Pressable>
-
-          {speaking ? (
-            <Pressable
-              onPress={() => {
-                stopAllVoiceOutput();
-                setSpeaking(false);
-              }}
-              accessibilityRole="button"
-              accessibilityLabel="Stop speaking"
-              style={{
-                minHeight: 52,
-                paddingHorizontal: 14,
-                borderRadius: theme.radii.md,
-                backgroundColor: theme.colors.danger,
-                alignItems: 'center',
-                justifyContent: 'center',
-              }}
-            >
-              <Ionicons name="volume-mute" size={20} color="#FFFFFF" />
-            </Pressable>
-          ) : null}
-        </View>
-
-      <AccessibleInput
-        label={t.assistant.askLabel}
-        value={input}
-        onChangeText={setInput}
-        placeholder={t.assistant.askPlaceholder}
-        onSubmitEditing={() => void handleSend()}
-      />
-      <AccessibleButton
-        label={sending ? t.assistant.sending : t.assistant.sendMessage}
-        disabled={sending || !input.trim()}
-        onPress={() => void handleSend()}
-      />
-      <View style={{ height: theme.spacing.sm }} />
       <AccessibleButton
         label={t.assistant.openPlanner}
         variant="outline"

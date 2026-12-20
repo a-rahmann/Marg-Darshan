@@ -4,9 +4,21 @@ export const en = {
   devModeNotice: '',
   tabs: {
     home: 'Home',
+    planner: 'Planner',
     assistant: 'Assistant',
     reports: 'Reports',
     profile: 'Profile',
+  },
+  sidebar: {
+    editProfile: 'Edit Profile',
+    editProfileSub: 'Personal info, mobility & preferences',
+    history: 'History',
+    historySub: 'Your recently searched & visited places',
+    savedLocations: 'Saved Locations',
+    savedLocationsSub: 'Home, work & saved places for quick routing',
+    helpCenters: 'Help Centers',
+    helpCentersSub: 'Emergency contact, helplines & support',
+    signOut: 'Sign Out',
   },
   common: {
     language: 'Language',

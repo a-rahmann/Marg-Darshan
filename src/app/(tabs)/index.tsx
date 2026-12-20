@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Image, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -7,7 +7,7 @@ import { RouteMapView } from '../../components/RouteMapView';
 import { ProfileSidebar } from '../../components/ProfileSidebar';
 import { DestinationSearchSheet } from '../../components/DestinationSearchSheet';
 import { DestinationPreviewSheet } from '../../components/DestinationPreviewSheet';
-import { GuideAvatar } from '../../components/GuideAvatar';
+import { HomeAssistantBar } from '../../components/HomeAssistantBar';
 import { MapLayersSheet } from '../../components/MapLayersSheet';
 import { useAppTheme } from '../../theme/ThemeContext';
 import { useAppState } from '../../context/AppContext';
@@ -20,10 +20,6 @@ import {
 import { shareLocation } from '../../services/mapping/shareLocation';
 import { triggerNavigationHaptic } from '../../services/navigation/haptics';
 import { getTranslations } from '../../i18n';
-import {
-  GUIDE_POSE_ORDER,
-  inferGuidePose,
-} from '../../services/navigation/guidePose';
 
 export default function HomeDashboardScreen() {
   const theme = useAppTheme();
@@ -31,7 +27,6 @@ export default function HomeDashboardScreen() {
   const {
     profile,
     favoritePlaces,
-    navigationState,
     toggleFavoritePlace,
     addRecentDestination,
     updateJourneyDraft,
@@ -49,7 +44,6 @@ export default function HomeDashboardScreen() {
   const [recenterNonce, setRecenterNonce] = useState(0);
   const [northResetNonce, setNorthResetNonce] = useState(0);
   const [mapBearing, setMapBearing] = useState(0);
-  const [previewPoseIdx, setPreviewPoseIdx] = useState(0);
 
   useEffect(() => {
     let active = true;
@@ -194,23 +188,6 @@ export default function HomeDashboardScreen() {
     borderWidth: theme.highContrast ? 2 : 1,
   };
 
-  const activeGuidePose = navigationState.isNavigating
-    ? inferGuidePose(navigationState.currentInstruction, {
-        isArrived:
-          navigationState.totalSteps > 0 &&
-          navigationState.stepIndex >= navigationState.totalSteps - 1,
-      })
-    : GUIDE_POSE_ORDER[previewPoseIdx];
-
-  const handleGuidePress = () => {
-    void triggerNavigationHaptic('SELECTION', profile.interfacePrefs.vibrationEnabled);
-    if (navigationState.isNavigating) {
-      router.push('/journey/navigate');
-      return;
-    }
-    setPreviewPoseIdx((prev) => (prev + 1) % GUIDE_POSE_ORDER.length);
-  };
-
   return (
     <View style={[styles.root, { backgroundColor: theme.colors.background }]}>
       {/* Full-bleed background map */}
@@ -262,7 +239,35 @@ export default function HomeDashboardScreen() {
             { opacity: pressed ? 0.82 : 1 },
           ]}
         >
-          {initials ? (
+          {profile.personal.avatarUri ? (
+            profile.personal.avatarUri.startsWith('preset:') ? (
+              <View
+                style={{
+                  width: 44,
+                  height: 44,
+                  borderRadius: 22,
+                  backgroundColor:
+                    profile.personal.avatarUri.split(':')[2] ?? theme.colors.primary,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                <Ionicons
+                  name={
+                    (profile.personal.avatarUri.split(':')[1] as keyof typeof Ionicons.glyphMap) ??
+                    'person'
+                  }
+                  size={21}
+                  color="#FFFFFF"
+                />
+              </View>
+            ) : (
+              <Image
+                source={{ uri: profile.personal.avatarUri }}
+                style={{ width: 44, height: 44, borderRadius: 22 }}
+              />
+            )
+          ) : initials ? (
             <Text
               style={{
                 color: theme.colors.primary,
@@ -391,8 +396,14 @@ export default function HomeDashboardScreen() {
         </Pressable>
       </View>
 
-      {/* Bottom stack: floating GPS recenter (left) + 3D Guide Avatar (right) + destination sheet */}
-      <View pointerEvents="box-none" style={styles.bottomStack}>
+      {/* Bottom stack: floating GPS recenter (left) + Assistant Bar (right) + destination sheet */}
+      <View
+        pointerEvents="box-none"
+        style={[
+          styles.bottomStack,
+          { paddingBottom: Math.max(insets.bottom, 10) + 74 },
+        ]}
+      >
         <View pointerEvents="box-none" style={styles.floatingAboveSheetRow}>
           <Pressable
             onPress={() => void handleRecenter()}
@@ -407,12 +418,7 @@ export default function HomeDashboardScreen() {
             <Ionicons name="locate" size={21} color={theme.colors.primary} />
           </Pressable>
 
-          <GuideAvatar
-            gender={profile.personal.gender ?? 'MALE'}
-            pose={activeGuidePose}
-            size={112}
-            onPress={handleGuidePress}
-          />
+          <HomeAssistantBar />
         </View>
 
         <DestinationPreviewSheet

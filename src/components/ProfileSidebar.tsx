@@ -477,20 +477,20 @@ function ProfileSidebarContent({
                 <>
                   {renderMenuRow(
                     'person-outline',
-                    'Personal Information',
-                    'Name, phone, home address & contacts',
+                    t.sidebar.editProfile,
+                    t.sidebar.editProfileSub,
                     () => handleNavigate('/profile/edit')
                   )}
                   {renderMenuRow(
                     'settings-outline',
-                    'Settings',
-                    'Accessibility, voice, haptics & storage',
+                    t.tabs.profile,
+                    t.home.myProfileSub,
                     () => handleNavigate('/(tabs)/profile')
                   )}
                   {renderMenuRow(
                     'time-outline',
-                    'Destination History',
-                    'Your recently searched & visited places',
+                    t.sidebar.history,
+                    t.sidebar.historySub,
                     () => setDrawerView('history'),
                     recentDestinations.length > 0
                       ? String(recentDestinations.length)
@@ -498,8 +498,8 @@ function ProfileSidebarContent({
                   )}
                   {renderMenuRow(
                     'bookmark-outline',
-                    'Saved Locations',
-                    'Home, work & saved places for quick routing',
+                    t.sidebar.savedLocations,
+                    t.sidebar.savedLocationsSub,
                     () => setDrawerView('favorites'),
                     favoritePlaces.length > 0
                       ? String(favoritePlaces.length)
@@ -507,8 +507,8 @@ function ProfileSidebarContent({
                   )}
                   {renderMenuRow(
                     'help-circle-outline',
-                    'Help Centers',
-                    'Emergency contact, helplines & support',
+                    t.sidebar.helpCenters,
+                    t.sidebar.helpCentersSub,
                     () => setDrawerView('help')
                   )}
 
