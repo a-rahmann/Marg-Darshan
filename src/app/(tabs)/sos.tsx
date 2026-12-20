@@ -213,12 +213,9 @@ export default function EmergencySosScreen() {
                 onPressOut={cancelHold}
                 accessibilityRole="button"
                 accessibilityLabel="Hold for 5 seconds to arm Emergency SOS"
-                style={({ pressed }) => [
+                style={[
                   styles.sosCircle,
-                  {
-                    backgroundColor: stage === 'HOLDING' ? '#B91C1C' : '#DC2626',
-                    transform: [{ scale: pressed ? 0.96 : 1 }],
-                  },
+                  stage === 'HOLDING' ? styles.sosCirclePressed : styles.sosCircleIdle,
                 ]}
               >
                 <Ionicons name="warning" size={44} color="#FFFFFF" />
@@ -230,13 +227,16 @@ export default function EmergencySosScreen() {
                 </Text>
               </Pressable>
 
-              {stage === 'HOLDING' ? (
-                <View style={styles.progressTrack}>
-                  <Animated.View
-                    style={[styles.progressFill, { width: ringWidth }]}
-                  />
-                </View>
-              ) : null}
+              <View
+                style={[
+                  styles.progressTrack,
+                  { opacity: stage === 'HOLDING' ? 1 : 0 },
+                ]}
+              >
+                <Animated.View
+                  style={[styles.progressFill, { width: ringWidth }]}
+                />
+              </View>
             </View>
           ) : null}
 
@@ -480,12 +480,26 @@ const styles = StyleSheet.create({
     borderRadius: 98,
     alignItems: 'center',
     justifyContent: 'center',
+    gap: 4,
+  },
+  sosCircleIdle: {
+    backgroundColor: '#DC2626',
     elevation: 10,
     shadowColor: '#DC2626',
     shadowOpacity: 0.35,
     shadowRadius: 18,
     shadowOffset: { width: 0, height: 6 },
-    gap: 4,
+  },
+  sosCirclePressed: {
+    backgroundColor: '#991B1B',
+    borderWidth: 5,
+    borderColor: '#7F1D1D',
+    transform: [{ scale: 0.93 }],
+    elevation: 2,
+    shadowColor: '#991B1B',
+    shadowOpacity: 0.15,
+    shadowRadius: 4,
+    shadowOffset: { width: 0, height: 2 },
   },
   sosMainLabel: {
     color: '#FFFFFF',
