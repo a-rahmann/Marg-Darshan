@@ -51,8 +51,9 @@ function SegmentedPills<T extends string | number>({
   onSelect: (v: T) => void;
 }) {
   const theme = useAppTheme();
+  const wrapChips = items.length > 3;
   return (
-    <View style={styles.pillRow}>
+    <View style={wrapChips ? styles.pillWrapRow : styles.pillRow}>
       {items.map((item) => {
         const active = item.value === selected;
         return (
@@ -62,7 +63,7 @@ function SegmentedPills<T extends string | number>({
             accessibilityRole="radio"
             accessibilityState={{ selected: active }}
             style={[
-              styles.pill,
+              wrapChips ? styles.pillChip : styles.pill,
               {
                 backgroundColor: active ? theme.colors.primary : theme.colors.surface,
                 borderColor: active ? theme.colors.primary : theme.colors.border,
@@ -71,6 +72,8 @@ function SegmentedPills<T extends string | number>({
           >
             <Text
               numberOfLines={1}
+              adjustsFontSizeToFit={!wrapChips}
+              minimumFontScale={0.85}
               style={{
                 color: active ? theme.colors.primaryText : theme.colors.textPrimary,
                 fontSize: 12.5,
@@ -233,14 +236,27 @@ const styles = StyleSheet.create({
   },
   pillRow: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
     gap: 6,
   },
   pill: {
     flex: 1,
-    minWidth: 58,
+    flexBasis: 0,
+    minWidth: 0,
     paddingVertical: 10,
     paddingHorizontal: 8,
+    borderRadius: 12,
+    borderWidth: 1.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  pillWrapRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  pillChip: {
+    paddingVertical: 9,
+    paddingHorizontal: 14,
     borderRadius: 12,
     borderWidth: 1.5,
     alignItems: 'center',
