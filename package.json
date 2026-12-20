@@ -7,6 +7,7 @@
     "@aws-sdk/client-bedrock-runtime": "^3.1193.0",
     "@aws-sdk/client-geo-places": "^3.1193.0",
     "@aws-sdk/client-geo-routes": "^3.1193.0",
+    "@aws-sdk/client-sns": "^3.1194.0",
     "@expo/vector-icons": "^15.0.2",
     "@maplibre/maplibre-react-native": "^11.5.2",
     "@react-native-async-storage/async-storage": "2.2.0",
@@ -52,7 +53,7 @@
     "web": "expo start --web",
     "typecheck": "tsc --noEmit",
     "lint": "expo lint",
-    "test": "tsc -p tsconfig.test.json && tsc -p amplify/tsconfig.test.json && node --test .tmp-test/ranking/routeRanking.test.js .tmp-test/services/assistant/assistantLogic.test.js .tmp-test/services/aws/amazonLocationClient.test.js .tmp-test-backend/assistantCore.test.js && node -e \"require('fs').rmSync('.tmp-test',{recursive:true,force:true});require('fs').rmSync('.tmp-test-backend',{recursive:true,force:true});\""
+    "test": "tsc -p tsconfig.test.json && tsc -p amplify/tsconfig.test.json && node --test .tmp-test/ranking/routeRanking.test.js .tmp-test/services/assistant/assistantLogic.test.js .tmp-test/services/aws/amazonLocationClient.test.js .tmp-test-backend/bedrock-assistant/assistantCore.test.js .tmp-test-backend/sos-notifier/sosCore.test.js && node -e \"require('fs').rmSync('.tmp-test',{recursive:true,force:true});require('fs').rmSync('.tmp-test-backend',{recursive:true,force:true});\""
   },
   "private": true
 }

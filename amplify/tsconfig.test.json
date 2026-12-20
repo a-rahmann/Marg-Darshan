@@ -8,11 +8,13 @@
     "strict": true,
     "esModuleInterop": true,
     "skipLibCheck": true,
-    "rootDir": "functions/bedrock-assistant",
+    "rootDir": "functions",
     "outDir": "../.tmp-test-backend"
   },
   "include": [
     "functions/bedrock-assistant/assistantCore.ts",
-    "functions/bedrock-assistant/assistantCore.test.ts"
+    "functions/bedrock-assistant/assistantCore.test.ts",
+    "functions/sos-notifier/sosCore.ts",
+    "functions/sos-notifier/sosCore.test.ts"
   ]
 }

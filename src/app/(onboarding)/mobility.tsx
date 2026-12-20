@@ -1,9 +1,9 @@
 import React from 'react';
-import { Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
+import { Ionicons } from '@expo/vector-icons';
 import { ScreenContainer } from '../../components/ScreenContainer';
 import { StepProgressHeader } from '../../components/StepProgressHeader';
-import { ChoiceGroup, ChoiceItem } from '../../components/ChoiceGroup';
 import { AccessibleInput } from '../../components/AccessibleInput';
 import { AccessibleButton } from '../../components/AccessibleButton';
 import { useAppTheme } from '../../theme/ThemeContext';
@@ -13,130 +13,250 @@ import {
   MobilityPreferences,
   StairSlopePreference,
 } from '../../types/domain';
-import { en } from '../../i18n/en';
+import { getTranslations } from '../../i18n';
 
-const WALK_DISTANCES: ChoiceItem<MobilityPreferences['walkingDistanceLimitMeters']>[] = [
-  { value: 100, label: '100 metres' },
-  { value: 300, label: '300 metres' },
-  { value: 500, label: '500 metres' },
-  { value: 1000, label: '1 kilometre' },
-  { value: 2000, label: 'More than 1 kilometre' },
+const WALK_DISTANCES: { value: MobilityPreferences['walkingDistanceLimitMeters']; label: string }[] = [
+  { value: 100, label: '100m' },
+  { value: 300, label: '300m' },
+  { value: 500, label: '500m' },
+  { value: 1000, label: '1 km' },
+  { value: 2000, label: '> 1 km' },
 ];
 
-const STAIR_SLOPE_OPTIONS: ChoiceItem<StairSlopePreference>[] = [
+const STAIR_SLOPE_OPTIONS: { value: StairSlopePreference; label: string }[] = [
   { value: 'YES', label: 'Yes' },
   { value: 'WITH_DIFFICULTY', label: 'With difficulty' },
   { value: 'NO', label: 'No' },
 ];
 
-const AID_OPTIONS: ChoiceItem<MobilityAidType>[] = [
-  { value: 'NONE', label: 'None' },
-  { value: 'WALKING_STICK', label: 'Walking stick' },
-  { value: 'WALKER', label: 'Walker' },
-  { value: 'WHEELCHAIR', label: 'Wheelchair' },
-  { value: 'OTHER', label: 'Other' },
+const AID_OPTIONS: {
+  value: MobilityAidType;
+  label: string;
+  icon: keyof typeof Ionicons.glyphMap;
+}[] = [
+  { value: 'NONE', label: 'None', icon: 'walk-outline' },
+  { value: 'WALKING_STICK', label: 'Walking stick', icon: 'git-commit-outline' },
+  { value: 'WALKER', label: 'Walker', icon: 'accessibility-outline' },
+  { value: 'WHEELCHAIR', label: 'Wheelchair', icon: 'accessibility' },
+  { value: 'OTHER', label: 'Other', icon: 'ellipsis-horizontal-circle-outline' },
 ];
 
-const YES_NO: ChoiceItem<'YES' | 'NO'>[] = [
-  { value: 'YES', label: 'Yes' },
-  { value: 'NO', label: 'No' },
-];
-
-function SectionLabel({ text }: { text: string }) {
+function SegmentedPills<T extends string | number>({
+  items,
+  selected,
+  onSelect,
+}: {
+  items: { value: T; label: string }[];
+  selected: T;
+  onSelect: (v: T) => void;
+}) {
   const theme = useAppTheme();
   return (
-    <Text
-      style={{
-        color: theme.colors.textPrimary,
-        fontSize: theme.typography.subheading,
-        fontWeight: theme.typography.weightBold,
-        marginTop: theme.spacing.lg,
-        marginBottom: theme.spacing.sm,
-      }}
-    >
-      {text}
-    </Text>
+    <View style={styles.pillRow}>
+      {items.map((item) => {
+        const active = item.value === selected;
+        return (
+          <Pressable
+            key={String(item.value)}
+            onPress={() => onSelect(item.value)}
+            accessibilityRole="radio"
+            accessibilityState={{ selected: active }}
+            style={[
+              styles.pill,
+              {
+                backgroundColor: active ? theme.colors.primary : theme.colors.surface,
+                borderColor: active ? theme.colors.primary : theme.colors.border,
+              },
+            ]}
+          >
+            <Text
+              numberOfLines={1}
+              style={{
+                color: active ? theme.colors.primaryText : theme.colors.textPrimary,
+                fontSize: 12.5,
+                fontWeight: '700',
+              }}
+            >
+              {item.label}
+            </Text>
+          </Pressable>
+        );
+      })}
+    </View>
   );
 }
 
 export default function MobilityAssessmentScreen() {
   const theme = useAppTheme();
   const { profile, updateMobilityDraft } = useAppState();
+  const t = getTranslations(profile.personal.preferredLanguage);
   const m = profile.mobility;
+
+  const cardStyle = [
+    styles.sectionCard,
+    { backgroundColor: theme.colors.surface, borderColor: theme.colors.border },
+  ];
+  const labelStyle = {
+    color: theme.colors.textPrimary,
+    fontSize: 14,
+    fontWeight: '700' as const,
+    marginBottom: 8,
+  };
 
   return (
     <ScreenContainer>
       <StepProgressHeader
         step={4}
         totalSteps={6}
-        title={en.onboarding.mobilityTitle}
-        subtitle={en.onboarding.mobilityDisclaimer}
+        title={t.onboarding.mobilityTitle}
+        subtitle={t.onboarding.mobilityDisclaimer}
         onBack={() => router.back()}
       />
 
-      <SectionLabel text="1. How far can you comfortably walk?" />
-      <ChoiceGroup
-        items={WALK_DISTANCES}
-        selectedValues={[m.walkingDistanceLimitMeters]}
-        onToggle={(walkingDistanceLimitMeters) =>
-          updateMobilityDraft({ walkingDistanceLimitMeters })
-        }
-      />
+      <View style={cardStyle}>
+        <Text style={labelStyle}>1. Comfortable walking distance</Text>
+        <SegmentedPills
+          items={WALK_DISTANCES}
+          selected={m.walkingDistanceLimitMeters}
+          onSelect={(walkingDistanceLimitMeters) =>
+            updateMobilityDraft({ walkingDistanceLimitMeters })
+          }
+        />
+      </View>
 
-      <SectionLabel text="2. Can you use stairs?" />
-      <ChoiceGroup
-        items={STAIR_SLOPE_OPTIONS}
-        selectedValues={[m.stairPreference]}
-        onToggle={(stairPreference) => updateMobilityDraft({ stairPreference })}
-      />
+      <View style={cardStyle}>
+        <Text style={labelStyle}>2. Can you use stairs?</Text>
+        <SegmentedPills
+          items={STAIR_SLOPE_OPTIONS}
+          selected={m.stairPreference}
+          onSelect={(stairPreference) => updateMobilityDraft({ stairPreference })}
+        />
+        <Text style={[labelStyle, { marginTop: 14 }]}>3. Can you walk on slopes?</Text>
+        <SegmentedPills
+          items={STAIR_SLOPE_OPTIONS}
+          selected={m.slopePreference}
+          onSelect={(slopePreference) => updateMobilityDraft({ slopePreference })}
+        />
+      </View>
 
-      <SectionLabel text="3. Can you walk on slopes?" />
-      <ChoiceGroup
-        items={STAIR_SLOPE_OPTIONS}
-        selectedValues={[m.slopePreference]}
-        onToggle={(slopePreference) => updateMobilityDraft({ slopePreference })}
-      />
-
-      <SectionLabel text="4. Do you use any walking assistance?" />
-      <ChoiceGroup
-        items={AID_OPTIONS}
-        selectedValues={[m.mobilityAid]}
-        onToggle={(mobilityAid) => updateMobilityDraft({ mobilityAid })}
-      />
-      {m.mobilityAid === 'OTHER' ? (
-        <View style={{ marginTop: 12 }}>
-          <AccessibleInput
-            label="Specify assistance type"
-            value={m.mobilityAidOther ?? ''}
-            onChangeText={(mobilityAidOther) =>
-              updateMobilityDraft({ mobilityAidOther })
-            }
-            placeholder="e.g., Crutches"
-          />
+      <View style={cardStyle}>
+        <Text style={labelStyle}>4. Walking assistance</Text>
+        <View style={styles.aidGrid}>
+          {AID_OPTIONS.map((aid) => {
+            const active = m.mobilityAid === aid.value;
+            return (
+              <Pressable
+                key={aid.value}
+                onPress={() => updateMobilityDraft({ mobilityAid: aid.value })}
+                style={[
+                  styles.aidChip,
+                  {
+                    backgroundColor: active
+                      ? theme.colors.accentSurface
+                      : theme.colors.background,
+                    borderColor: active ? theme.colors.primary : theme.colors.border,
+                    borderWidth: active ? 2 : 1,
+                  },
+                ]}
+              >
+                <Ionicons
+                  name={aid.icon}
+                  size={16}
+                  color={active ? theme.colors.primary : theme.colors.textSecondary}
+                />
+                <Text
+                  style={{
+                    color: active ? theme.colors.primary : theme.colors.textPrimary,
+                    fontSize: 12.5,
+                    fontWeight: active ? '700' : '600',
+                  }}
+                >
+                  {aid.label}
+                </Text>
+              </Pressable>
+            );
+          })}
         </View>
-      ) : null}
+        {m.mobilityAid === 'OTHER' ? (
+          <View style={{ marginTop: 10 }}>
+            <AccessibleInput
+              label="Specify assistance type"
+              value={m.mobilityAidOther ?? ''}
+              onChangeText={(mobilityAidOther) =>
+                updateMobilityDraft({ mobilityAidOther })
+              }
+              placeholder="e.g., Crutches"
+            />
+          </View>
+        ) : null}
+      </View>
 
-      <SectionLabel text="5. Do you require frequent rest breaks?" />
-      <ChoiceGroup
-        items={YES_NO}
-        selectedValues={[m.requiresFrequentRestBreaks ? 'YES' : 'NO']}
-        onToggle={(v) =>
-          updateMobilityDraft({ requiresFrequentRestBreaks: v === 'YES' })
-        }
-      />
+      <View style={cardStyle}>
+        <Text style={labelStyle}>5. Frequent rest breaks needed?</Text>
+        <SegmentedPills
+          items={[
+            { value: 'YES', label: 'Yes' },
+            { value: 'NO', label: 'No' },
+          ]}
+          selected={m.requiresFrequentRestBreaks ? 'YES' : 'NO'}
+          onSelect={(v) =>
+            updateMobilityDraft({ requiresFrequentRestBreaks: v === 'YES' })
+          }
+        />
 
-      <SectionLabel text="6. Would you prefer routes with less walking?" />
-      <ChoiceGroup
-        items={YES_NO}
-        selectedValues={[m.preferLessWalking ? 'YES' : 'NO']}
-        onToggle={(v) => updateMobilityDraft({ preferLessWalking: v === 'YES' })}
-      />
+        <Text style={[labelStyle, { marginTop: 14 }]}>6. Prefer routes with less walking?</Text>
+        <SegmentedPills
+          items={[
+            { value: 'YES', label: 'Yes' },
+            { value: 'NO', label: 'No' },
+          ]}
+          selected={m.preferLessWalking ? 'YES' : 'NO'}
+          onSelect={(v) => updateMobilityDraft({ preferLessWalking: v === 'YES' })}
+        />
+      </View>
 
-      <View style={{ height: theme.spacing.lg }} />
+      <View style={{ height: theme.spacing.sm }} />
       <AccessibleButton
-        label={en.onboarding.next}
+        label={t.onboarding.next}
         onPress={() => router.push('/(onboarding)/interface-prefs')}
       />
     </ScreenContainer>
   );
 }
+
+const styles = StyleSheet.create({
+  sectionCard: {
+    borderRadius: 16,
+    borderWidth: 1,
+    padding: 14,
+    marginBottom: 12,
+  },
+  pillRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  pill: {
+    flex: 1,
+    minWidth: 58,
+    paddingVertical: 10,
+    paddingHorizontal: 8,
+    borderRadius: 12,
+    borderWidth: 1.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  aidGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  aidChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    borderRadius: 12,
+  },
+});

@@ -17,6 +17,7 @@ export default function TabsLayout() {
       <Tabs.Screen name="index" options={{ title: t.tabs.home }} />
       <Tabs.Screen name="assistant" options={{ title: t.tabs.assistant }} />
       <Tabs.Screen name="reports" options={{ title: t.tabs.reports }} />
+      <Tabs.Screen name="sos" options={{ title: 'SOS' }} />
       <Tabs.Screen name="profile" options={{ title: t.tabs.profile }} />
     </Tabs>
   );

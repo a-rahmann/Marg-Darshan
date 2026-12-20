@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
+import { Ionicons } from '@expo/vector-icons';
 import { ScreenContainer } from '../../components/ScreenContainer';
 import { AccessibleInput } from '../../components/AccessibleInput';
 import { AccessibleButton } from '../../components/AccessibleButton';
@@ -82,23 +83,24 @@ export default function SignupScreen() {
   return (
     <ScreenContainer showDevNotice={authMode === 'DEVELOPMENT_LOCAL'}>
       <View style={styles.header}>
+        <View
+          style={[
+            styles.brandPill,
+            { backgroundColor: theme.colors.accentSurface, borderColor: theme.colors.primary },
+          ]}
+        >
+          <Ionicons name="person-add" size={14} color={theme.colors.primary} />
+          <Text style={[styles.brandPillText, { color: theme.colors.primary }]}>
+            CREATE ACCOUNT
+          </Text>
+        </View>
         <Text
           accessibilityRole="header"
-          style={{
-            color: theme.colors.textPrimary,
-            fontSize: theme.typography.title,
-            fontWeight: theme.typography.weightBold,
-          }}
+          style={[styles.title, { color: theme.colors.textPrimary }]}
         >
           {awaitingCode ? 'Confirm your email' : en.auth.signupTitle}
         </Text>
-        <Text
-          style={{
-            color: theme.colors.textSecondary,
-            fontSize: theme.typography.body,
-            marginTop: 6,
-          }}
-        >
+        <Text style={[styles.subtitle, { color: theme.colors.textSecondary }]}>
           {awaitingCode
             ? 'Enter the code from your inbox to finish creating your account.'
             : en.auth.signupSubtitle}
@@ -111,75 +113,131 @@ export default function SignupScreen() {
         </View>
       ) : null}
 
-      {!awaitingCode ? (
-        <>
-          <AccessibleInput
-            label="Full name"
-            value={fullName}
-            onChangeText={setFullName}
-            placeholder="e.g., Asha Rao"
-          />
-          <GenderGuidePicker
-            value={gender}
-            onChange={setGender}
-            title="Gender (selects your 3D guide)"
-          />
-          <AccessibleInput
-            label={en.auth.emailLabel}
-            value={email}
-            onChangeText={setEmail}
-            keyboardType="email-address"
-            autoCapitalize="none"
-            placeholder="name@example.com"
-          />
-          <AccessibleInput
-            label={en.auth.passwordLabel}
-            value={password}
-            onChangeText={setPassword}
-            secureTextEntry
-            placeholder="Minimum 8 characters (upper, lower, number, symbol)"
-            error={error}
-          />
+      <View
+        style={[
+          styles.card,
+          {
+            backgroundColor: theme.colors.surface,
+            borderColor: theme.colors.border,
+            borderWidth: theme.highContrast ? 2 : 1,
+          },
+        ]}
+      >
+        {!awaitingCode ? (
+          <>
+            <AccessibleInput
+              label="Full name"
+              value={fullName}
+              onChangeText={setFullName}
+              placeholder="e.g., Asha Rao"
+            />
+            <GenderGuidePicker
+              value={gender}
+              onChange={setGender}
+              title="Choose your guide character"
+            />
+            <AccessibleInput
+              label={en.auth.emailLabel}
+              value={email}
+              onChangeText={setEmail}
+              keyboardType="email-address"
+              autoCapitalize="none"
+              placeholder="name@example.com"
+            />
+            <AccessibleInput
+              label={en.auth.passwordLabel}
+              value={password}
+              onChangeText={setPassword}
+              secureTextEntry
+              placeholder="Minimum 8 characters"
+              error={error}
+            />
 
-          <AccessibleButton
-            label={en.auth.signUp}
-            onPress={() => void handleSignup()}
-            loading={loading}
-          />
-          <View style={{ height: theme.spacing.sm }} />
-          <AccessibleButton
-            label={en.auth.haveAccount}
-            variant="secondary"
-            onPress={() => router.back()}
-          />
-        </>
-      ) : (
-        <>
-          <AccessibleInput
-            label="Verification code"
-            value={code}
-            onChangeText={setCode}
-            keyboardType="number-pad"
-            placeholder="6-digit code"
-            error={error}
-          />
-          <AccessibleButton
-            label="Verify & Continue"
-            onPress={() => void handleConfirm()}
-            loading={loading}
-          />
-          <View style={{ height: theme.spacing.sm }} />
-          <AccessibleButton
-            label="Resend code"
-            variant="outline"
-            onPress={() => void handleResend()}
-          />
-        </>
-      )}
+            <AccessibleButton
+              label={en.auth.signUp}
+              onPress={() => void handleSignup()}
+              loading={loading}
+            />
+            <View style={{ height: 10 }} />
+            <AccessibleButton
+              label={en.auth.haveAccount}
+              variant="secondary"
+              onPress={() => router.back()}
+            />
+          </>
+        ) : (
+          <>
+            <AccessibleInput
+              label="Verification code"
+              value={code}
+              onChangeText={setCode}
+              keyboardType="number-pad"
+              placeholder="6-digit code"
+              error={error}
+            />
+            <AccessibleButton
+              label="Verify & Continue"
+              onPress={() => void handleConfirm()}
+              loading={loading}
+            />
+            <View style={{ height: theme.spacing.sm }} />
+            <AccessibleButton
+              label="Resend code"
+              variant="outline"
+              onPress={() => void handleResend()}
+            />
+            <View style={{ height: theme.spacing.sm }} />
+            <AccessibleButton
+              label="Edit details"
+              variant="secondary"
+              onPress={() => setAwaitingCode(false)}
+            />
+          </>
+        )}
+      </View>
     </ScreenContainer>
   );
 }
 
 const styles = StyleSheet.create({
-  header: { marginBottom: 24 },
+  header: {
+    alignItems: 'center',
+    marginTop: 4,
+    marginBottom: 16,
+  },
+  brandPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    borderRadius: 99,
+    borderWidth: 1,
+    marginBottom: 8,
+  },
+  brandPillText: {
+    fontSize: 11.5,
+    fontWeight: '800',
+    letterSpacing: 0.8,
+  },
+  title: {
+    fontSize: 24,
+    fontWeight: '800',
+    textAlign: 'center',
+  },
+  subtitle: {
+    fontSize: 13.5,
+    textAlign: 'center',
+    marginTop: 4,
+    paddingHorizontal: 12,
+  },
+  card: {
+    borderRadius: 20,
+    padding: 18,
+    shadowColor: '#0F172A',
+    shadowOpacity: 0.06,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 3,
+  },
 });

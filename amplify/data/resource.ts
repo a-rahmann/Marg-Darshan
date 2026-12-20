@@ -1,6 +1,7 @@
 import { type ClientSchema, a, defineData } from '@aws-amplify/backend';
 import { routePlanner } from '../functions/route-planner/resource';
 import { bedrockAssistant } from '../functions/bedrock-assistant/resource';
+import { sosNotifier } from '../functions/sos-notifier/resource';
 
 const schema = a.schema({
   UserProfile: a
@@ -136,6 +137,12 @@ const schema = a.schema({
     suggestedActionJson: a.json(),
   }),
 
+  SosAlertResponse: a.customType({
+    status: a.string().required(),
+    message: a.string().required(),
+    messageId: a.string(),
+  }),
+
   planRoutes: a
     .query()
     .arguments({
@@ -165,6 +172,20 @@ const schema = a.schema({
     .returns(a.ref('AssistantResponse'))
     .authorization((allow) => [allow.authenticated()])
     .handler(a.handler.function(bedrockAssistant)),
+
+  sendSosAlert: a
+    .mutation()
+    .arguments({
+      senderName: a.string().required(),
+      contactName: a.string().required(),
+      phoneNumber: a.string().required(),
+      latitude: a.float(),
+      longitude: a.float(),
+      locationLabel: a.string(),
+    })
+    .returns(a.ref('SosAlertResponse'))
+    .authorization((allow) => [allow.authenticated()])
+    .handler(a.handler.function(sosNotifier)),
 });
 
 export type Schema = ClientSchema<typeof schema>;
