@@ -41,9 +41,12 @@ export default function HomeDashboardScreen() {
   const [previewPolyline, setPreviewPolyline] = useState<LatLng[] | undefined>(undefined);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [searchAutoVoice, setSearchAutoVoice] = useState(false);
   const [layersOpen, setLayersOpen] = useState(false);
   const [searchInitialQuery, setSearchInitialQuery] = useState('');
   const [recenterNonce, setRecenterNonce] = useState(0);
+  const [northResetNonce, setNorthResetNonce] = useState(0);
+  const [mapBearing, setMapBearing] = useState(0);
   const [previewPoseIdx, setPreviewPoseIdx] = useState(0);
 
   useEffect(() => {
@@ -95,9 +98,10 @@ export default function HomeDashboardScreen() {
       }
     : null;
 
-  const openSearch = (initial = '') => {
+  const openSearch = (initial = '', autoVoice = false) => {
     void triggerNavigationHaptic('SELECTION', profile.interfacePrefs.vibrationEnabled);
     setSearchInitialQuery(initial);
+    setSearchAutoVoice(autoVoice);
     setSearchOpen(true);
   };
 
@@ -110,6 +114,21 @@ export default function HomeDashboardScreen() {
     setPreviewPolyline(undefined);
     setSelectedPlace(place);
     void addRecentDestination(place);
+    if (place.id.startsWith('map-poi-')) {
+      void reverseGeocodePlace(
+        { latitude: place.latitude, longitude: place.longitude },
+        place.label
+      ).then((resolved) => {
+        setSelectedPlace((prev) =>
+          prev?.id === place.id
+            ? {
+                ...prev,
+                address: resolved.address || prev.address,
+              }
+            : prev
+        );
+      });
+    }
   };
 
   const handlePlanRoute = (place: PlaceCandidate) => {
@@ -199,6 +218,8 @@ export default function HomeDashboardScreen() {
           showRecenterButton={false}
           showsUserLocation
           recenterNonce={recenterNonce}
+          northResetNonce={northResetNonce}
+          onBearingChange={setMapBearing}
           userLocation={userCoords ?? undefined}
           origin={selectedPlace && userCoords ? userCoords : undefined}
           destination={
@@ -296,24 +317,31 @@ export default function HomeDashboardScreen() {
               />
             </Pressable>
           ) : (
-            <View
+            <Pressable
+              onPress={(e) => {
+                e.stopPropagation();
+                openSearch('', true);
+              }}
+              accessibilityRole="button"
+              accessibilityLabel="Voice search destination"
+              hitSlop={8}
               style={[
                 styles.searchMicPill,
                 { backgroundColor: theme.colors.accentSurface },
               ]}
             >
               <Ionicons name="mic-outline" size={16} color={theme.colors.primary} />
-            </View>
+            </Pressable>
           )}
         </Pressable>
       </View>
 
-      {/* Floating Map Type & Details button (below top search bar, right edge) */}
+      {/* Floating Map Type & Details + North Compass buttons (below top search bar, right edge) */}
       <View
         pointerEvents="box-none"
         style={[
           styles.layersFloatWrap,
-          { top: Math.max(insets.top, 12) + 66 },
+          { top: Math.max(insets.top, 12) + 66, gap: 8 },
         ]}
       >
         <Pressable
@@ -333,6 +361,31 @@ export default function HomeDashboardScreen() {
           ]}
         >
           <Ionicons name="layers-outline" size={20} color={theme.colors.textPrimary} />
+        </Pressable>
+
+        <Pressable
+          onPress={() => {
+            void triggerNavigationHaptic(
+              'SELECTION',
+              profile.interfacePrefs.vibrationEnabled
+            );
+            setNorthResetNonce((n) => n + 1);
+          }}
+          accessibilityRole="button"
+          accessibilityLabel="Point map north"
+          style={({ pressed }) => [
+            styles.recenterCircleBtn,
+            glassSurfaceStyle,
+            { opacity: pressed ? 0.82 : 1 },
+          ]}
+        >
+          <View style={{ transform: [{ rotate: `${-mapBearing}deg` }] }}>
+            <Ionicons
+              name="compass-outline"
+              size={21}
+              color={Math.abs(mapBearing) > 2 ? theme.colors.danger : theme.colors.textPrimary}
+            />
+          </View>
         </Pressable>
       </View>
 
@@ -389,7 +442,11 @@ export default function HomeDashboardScreen() {
       <DestinationSearchSheet
         visible={searchOpen}
         initialQuery={searchInitialQuery}
-        onClose={() => setSearchOpen(false)}
+        autoStartVoice={searchAutoVoice}
+        onClose={() => {
+          setSearchOpen(false);
+          setSearchAutoVoice(false);
+        }}
         onSelectPlace={handleSelectPlace}
       />
 

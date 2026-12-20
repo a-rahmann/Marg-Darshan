@@ -1,3 +1,4 @@
+import { Alert } from 'react-native';
 import * as Location from 'expo-location';
 import {
   LatLng,
@@ -46,8 +47,8 @@ export interface PlaceSearchResult {
 }
 
 export interface MappingProvider {
-  suggestPlaces: (query: string) => Promise<PlaceSearchResult>;
-  searchPlaces: (query: string) => Promise<PlaceSearchResult>;
+  suggestPlaces: (query: string, signal?: AbortSignal) => Promise<PlaceSearchResult>;
+  searchPlaces: (query: string, signal?: AbortSignal) => Promise<PlaceSearchResult>;
   computeRoutes: (request: RouteQueryRequest) => Promise<RouteQueryResult>;
 }
 
@@ -66,7 +67,7 @@ function parseJsonSafe<T>(raw: unknown, fallback: T): T {
 }
 
 class AmplifyAwsLocationMappingProvider implements MappingProvider {
-  async suggestPlaces(query: string): Promise<PlaceSearchResult> {
+  async suggestPlaces(query: string, signal?: AbortSignal): Promise<PlaceSearchResult> {
     const trimmed = query.trim();
     if (!trimmed) {
       return { places: DEV_SAMPLE_PLACES, source: 'DEVELOPMENT_FALLBACK' };
@@ -74,22 +75,48 @@ class AmplifyAwsLocationMappingProvider implements MappingProvider {
 
     if (isAmazonLocationKeyConfigured()) {
       const near = await getCurrentCoordinatesOnDevice(false);
-      const awsSuggest = await suggestPlacesWithAwsApiKey(trimmed, near);
+      const awsSuggest = await suggestPlacesWithAwsApiKey(trimmed, near, signal);
       if (awsSuggest.places.length > 0) {
         return {
           places: awsSuggest.places,
           source: 'AMAZON_LOCATION_PLACES',
         };
       }
+      if (signal?.aborted) {
+        return { places: [], source: 'AMAZON_LOCATION_PLACES' };
+      }
+      const awsSearch = await searchPlacesWithAwsApiKey(trimmed, near, signal);
+      if (awsSearch.places.length > 0) {
+        return {
+          places: awsSearch.places,
+          source: 'AMAZON_LOCATION_PLACES',
+        };
+      }
     }
 
-    return this.searchPlaces(trimmed);
+    return this.searchPlaces(trimmed, signal);
   }
 
-  async searchPlaces(query: string): Promise<PlaceSearchResult> {
+  async searchPlaces(query: string, signal?: AbortSignal): Promise<PlaceSearchResult> {
     const trimmed = query.trim();
     if (!trimmed) {
       return { places: DEV_SAMPLE_PLACES, source: 'DEVELOPMENT_FALLBACK' };
+    }
+
+    let directPlacesNotice: string | undefined;
+    if (isAmazonLocationKeyConfigured()) {
+      const near = await getCurrentCoordinatesOnDevice(false);
+      const awsPlaces = await searchPlacesWithAwsApiKey(trimmed, near, signal);
+      if (awsPlaces.places.length > 0) {
+        return {
+          places: awsPlaces.places,
+          source: 'AMAZON_LOCATION_PLACES',
+        };
+      }
+      if (awsPlaces.errorStatus === 403) {
+        directPlacesNotice =
+          'Amazon Location API key lacks geo-places:SearchText permission (403); using device geocoder & sample places.';
+      }
     }
 
     if (hasLiveAmplifyOutputs()) {
@@ -107,33 +134,8 @@ class AmplifyAwsLocationMappingProvider implements MappingProvider {
           const parsed = parseJsonSafe<PlaceCandidate[]>(data.placesJson, []);
           return { places: parsed, source: 'AMAZON_LOCATION_PLACES' };
         }
-        if (data?.status === 'UNCONFIGURED_API_KEY') {
-          const geocoded = await geocodeAddressOnDevice(trimmed);
-          return {
-            places: geocoded ? [geocoded, ...filterDevPlaces(trimmed)] : filterDevPlaces(trimmed),
-            source: 'DEVELOPMENT_FALLBACK',
-            notice:
-              'Amazon Location GeoPlaces permissions not deployed yet; showing device-geocoded & sample places.',
-          };
-        }
       } catch {
         // Offline or unauthenticated -> explicit fallback below
-      }
-    }
-
-    let directPlacesNotice: string | undefined;
-    if (isAmazonLocationKeyConfigured()) {
-      const near = await getCurrentCoordinatesOnDevice(false);
-      const awsPlaces = await searchPlacesWithAwsApiKey(trimmed, near);
-      if (awsPlaces.places.length > 0) {
-        return {
-          places: awsPlaces.places,
-          source: 'AMAZON_LOCATION_PLACES',
-        };
-      }
-      if (awsPlaces.errorStatus === 403) {
-        directPlacesNotice =
-          'Amazon Location API key lacks geo-places:SearchText permission (403); using device geocoder & sample places.';
       }
     }
 
@@ -278,24 +280,60 @@ export async function geocodeAddressOnDevice(
   }
 }
 
+let cachedDeviceCoords: LatLng | null = null;
+let cachedDeviceCoordsAt = 0;
+const COORDS_CACHE_TTL_MS = 45000;
+
+function confirmLocationPrompt(): Promise<boolean> {
+  return new Promise((resolve) => {
+    Alert.alert(
+      'Allow Location Access',
+      'Margdarshan uses your location to center the map, find nearby transit, and provide live navigation.',
+      [
+        { text: 'Cancel', style: 'cancel', onPress: () => resolve(false) },
+        { text: 'Allow', onPress: () => resolve(true) },
+      ],
+      { cancelable: true, onDismiss: () => resolve(false) }
+    );
+  });
+}
+
 export async function getCurrentCoordinatesOnDevice(
   promptIfNeeded = false
 ): Promise<LatLng | null> {
+  if (!promptIfNeeded && cachedDeviceCoords && Date.now() - cachedDeviceCoordsAt < COORDS_CACHE_TTL_MS) {
+    return cachedDeviceCoords;
+  }
   try {
     let perm = await Location.getForegroundPermissionsAsync();
     if (perm.status !== 'granted' && promptIfNeeded) {
+      const userAllowed = await confirmLocationPrompt();
+      if (!userAllowed) return cachedDeviceCoords;
       perm = await Location.requestForegroundPermissionsAsync();
     }
-    if (perm.status !== 'granted') return null;
+    if (perm.status !== 'granted') return cachedDeviceCoords;
+    if (!promptIfNeeded) {
+      const last = await Location.getLastKnownPositionAsync();
+      if (last) {
+        cachedDeviceCoords = {
+          latitude: last.coords.latitude,
+          longitude: last.coords.longitude,
+        };
+        cachedDeviceCoordsAt = Date.now();
+        return cachedDeviceCoords;
+      }
+    }
     const pos = await Location.getCurrentPositionAsync({
       accuracy: Location.Accuracy.Balanced,
     });
-    return {
+    cachedDeviceCoords = {
       latitude: pos.coords.latitude,
       longitude: pos.coords.longitude,
     };
+    cachedDeviceCoordsAt = Date.now();
+    return cachedDeviceCoords;
   } catch {
-    return null;
+    return cachedDeviceCoords;
   }
 }
 

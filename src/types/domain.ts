@@ -218,14 +218,18 @@ export interface MapDetailsConfig {
   showAccessibilityReports: boolean;
   showSavedPlaces: boolean;
   showTransitStops: boolean;
+  showFootpaths: boolean;
   enable3DPitch: boolean;
 }
 
 export interface ActiveNavigationState {
   isNavigating: boolean;
+  isPaused?: boolean;
   stepIndex: number;
   totalSteps: number;
   currentInstruction?: string;
+  lastSpokenInstruction?: string;
+  currentGps?: LatLng;
   remainingMeters: number;
   remainingMinutes: number;
   arrivalText?: string;

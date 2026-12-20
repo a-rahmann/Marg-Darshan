@@ -8,7 +8,10 @@ import { RouteMapView } from '../../components/RouteMapView';
 import { WrittenRoutePlan } from '../../components/WrittenRoutePlan';
 import { useAppTheme } from '../../theme/ThemeContext';
 import { useAppState } from '../../context/AppContext';
-import { getDevFallbackWeather } from '../../services/mapping/devFallbackProvider';
+import {
+  fetchWeatherForLocation,
+  LocationWeather,
+} from '../../services/weather/weatherService';
 import { getMappingProvider, recordPlannedJourneyInAws } from '../../services/mapping/mappingProvider';
 import { shareLocation } from '../../services/mapping/shareLocation';
 import { rankRoutes } from '../../ranking/routeRanking';
@@ -47,7 +50,22 @@ export default function RouteComparisonScreen() {
   const [loading, setLoading] = useState(true);
   const [focusedRouteId, setFocusedRouteId] = useState<string | null>(null);
 
-  const weather = useMemo(() => getDevFallbackWeather(), []);
+  const [weather, setWeather] = useState<LocationWeather | null>(null);
+
+  const weatherLat =
+    journeyDraft.destination?.latitude ?? journeyDraft.originLat ?? 17.385;
+  const weatherLng =
+    journeyDraft.destination?.longitude ?? journeyDraft.originLng ?? 78.4867;
+
+  useEffect(() => {
+    let active = true;
+    void fetchWeatherForLocation(weatherLat, weatherLng).then((w) => {
+      if (active) setWeather(w);
+    });
+    return () => {
+      active = false;
+    };
+  }, [weatherLat, weatherLng]);
 
   useEffect(() => {
     let active = true;
@@ -207,6 +225,7 @@ export default function RouteComparisonScreen() {
         <RouteMapView
           showLayersButton
           showRecenterButton
+          forceFootpathsOverlay={journeyDraft.transportMode === 'WALK'}
           origin={
             journeyDraft.originLat != null && journeyDraft.originLng != null
               ? { latitude: journeyDraft.originLat, longitude: journeyDraft.originLng }
@@ -223,29 +242,36 @@ export default function RouteComparisonScreen() {
                 ]
           }
           polylinePoints={focusedRoute?.polylinePoints}
+          alternativePolylines={rankedResults
+            .filter((item) => item.route.id !== focusedRoute?.id && item.route.polylinePoints?.length)
+            .map((item) => ({
+              id: item.route.id,
+              points: item.route.polylinePoints!,
+              durationMinutes: item.route.durationMinutes,
+            }))}
         />
       </View>
 
-      <View
-        style={{
-          backgroundColor: theme.colors.accentSurface,
-          borderColor: theme.colors.border,
-          borderWidth: 1,
-          borderRadius: theme.radii.md,
-          padding: theme.spacing.md,
-          marginBottom: theme.spacing.md,
-        }}
-      >
-        <Text
+      {weather ? (
+        <View
           style={{
-            color: theme.colors.textPrimary,
-            fontSize: theme.typography.body,
-            fontWeight: theme.typography.weightBold,
+            backgroundColor: theme.colors.accentSurface,
+            borderColor: theme.colors.border,
+            borderWidth: 1,
+            borderRadius: theme.radii.md,
+            padding: theme.spacing.md,
+            marginBottom: theme.spacing.md,
           }}
         >
-          Weather: {weather.temperatureC}°C • {weather.conditionLabel}
-        </Text>
-        {weather.advisory ? (
+          <Text
+            style={{
+              color: theme.colors.textPrimary,
+              fontSize: theme.typography.body,
+              fontWeight: theme.typography.weightBold,
+            }}
+          >
+            Weather at {destinationLabel}: {weather.temperatureC}°C • {weather.condition}
+          </Text>
           <Text
             style={{
               color: theme.colors.textSecondary,
@@ -253,10 +279,10 @@ export default function RouteComparisonScreen() {
               marginTop: 4,
             }}
           >
-            {weather.advisory}
+            {weather.advisory ?? `Feels like ${weather.feelsLikeC}°C • Wind ${weather.windKmh} km/h`}
           </Text>
-        ) : null}
-      </View>
+        </View>
+      ) : null}
 
       {loading ? (
         <View style={{ paddingVertical: 32, alignItems: 'center' }}>

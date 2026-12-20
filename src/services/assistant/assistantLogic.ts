@@ -17,11 +17,38 @@ export const MAX_ASSISTANT_HISTORY_CHARS = 600;
 
 export const ALLOWED_ASSISTANT_ACTIONS = [
   'NONE',
+  'OPEN_HOME',
+  'OPEN_PLANNER',
+  'OPEN_ASSISTANT',
+  'OPEN_PROFILE',
+  'OPEN_REPORTS',
+  'OPEN_ROUTES',
   'SEARCH_DESTINATION',
+  'SEARCH_NEARBY',
+  'GET_PLACE_DETAILS',
+  'FIND_CLOSEST_SEARCH_RESULT',
+  'SELECT_SEARCH_RESULT',
   'PLAN_ROUTE',
   'EXPLAIN_ROUTES',
-  'REPEAT_LAST_INSTRUCTION',
+  'SELECT_ROUTE',
+  'START_NAVIGATION',
+  'PAUSE_NAVIGATION',
+  'RESUME_NAVIGATION',
+  'END_NAVIGATION',
   'NAVIGATION_STATUS',
+  'NEXT_MANEUVER',
+  'REPEAT_LAST_INSTRUCTION',
+  'REROUTE_FROM_GPS',
+  'CHANGE_DESTINATION',
+  'ADD_STOP',
+  'REMOVE_STOP',
+  'REORDER_STOPS',
+  'GET_MOBILITY_PREFERENCES',
+  'UPDATE_MOBILITY_PREFERENCES',
+  'UPDATE_INTERFACE_PREFERENCES',
+  'LIST_REPORTS',
+  'CREATE_REPORT',
+  'UPDATE_REPORT',
 ] as const;
 
 export type AssistantActionType = (typeof ALLOWED_ASSISTANT_ACTIONS)[number];
@@ -31,11 +58,25 @@ export interface ValidatedAssistantAction {
   requiresConfirmation: boolean;
   destinationQuery?: string;
   originText?: string;
+  stopQuery?: string;
+  stopIndex?: number;
+  placeIndex?: number;
+  referencePoint?: 'HOME' | 'GPS';
+  fromIndex?: number;
+  toIndex?: number;
+  routeIndex?: number;
   transportMode?: TransportMode;
   rankingMode?: RankingMode;
   preferLessWalking?: boolean;
   avoidStairs?: boolean;
   avoidSteepSlopes?: boolean;
+  walkingDistanceLimitMeters?: number;
+  speechSpeed?: number;
+  audioAlerts?: boolean;
+  visualAlerts?: boolean;
+  vibrationEnabled?: boolean;
+  voiceGuidance?: boolean;
+  followUpActions?: ValidatedAssistantAction[];
 }
 
 export interface AssistantChatTurn {
@@ -48,6 +89,7 @@ export interface AssistantJourneySnapshot {
   originLabel: string;
   destinationQuery: string;
   destination?: PlaceCandidate;
+  waypoints?: PlaceCandidate[];
   transportMode: TransportMode;
   rankingMode: RankingMode;
   overrides: TemporaryJourneyOverrides;
@@ -123,6 +165,16 @@ export function parseAndValidateAssistantAction(
 
   const destinationQuery = trimString(obj.destinationQuery, 120);
   const originText = trimString(obj.originText, 120);
+  const stopQuery = trimString(obj.stopQuery, 120);
+  const stopIndex = typeof obj.stopIndex === 'number' && Number.isFinite(obj.stopIndex) ? obj.stopIndex : undefined;
+  const placeIndex = typeof obj.placeIndex === 'number' && Number.isFinite(obj.placeIndex) ? obj.placeIndex : undefined;
+  const referencePoint =
+    obj.referencePoint === 'HOME' || obj.referencePoint === 'GPS'
+      ? obj.referencePoint
+      : undefined;
+  const fromIndex = typeof obj.fromIndex === 'number' && Number.isFinite(obj.fromIndex) ? obj.fromIndex : undefined;
+  const toIndex = typeof obj.toIndex === 'number' && Number.isFinite(obj.toIndex) ? obj.toIndex : undefined;
+  const routeIndex = typeof obj.routeIndex === 'number' && Number.isFinite(obj.routeIndex) ? obj.routeIndex : undefined;
   const transportMode =
     obj.transportMode === 'DRIVE' ||
     obj.transportMode === 'TRANSIT' ||
@@ -142,21 +194,53 @@ export function parseAndValidateAssistantAction(
     typeof obj.avoidStairs === 'boolean' ? obj.avoidStairs : undefined;
   const avoidSteepSlopes =
     typeof obj.avoidSteepSlopes === 'boolean' ? obj.avoidSteepSlopes : undefined;
+  const walkingDistanceLimitMeters =
+    typeof obj.walkingDistanceLimitMeters === 'number' && Number.isFinite(obj.walkingDistanceLimitMeters)
+      ? obj.walkingDistanceLimitMeters
+      : undefined;
+  const speechSpeed =
+    typeof obj.speechSpeed === 'number' && Number.isFinite(obj.speechSpeed)
+      ? obj.speechSpeed
+      : undefined;
+  const audioAlerts = typeof obj.audioAlerts === 'boolean' ? obj.audioAlerts : undefined;
+  const visualAlerts = typeof obj.visualAlerts === 'boolean' ? obj.visualAlerts : undefined;
+  const vibrationEnabled = typeof obj.vibrationEnabled === 'boolean' ? obj.vibrationEnabled : undefined;
+  const voiceGuidance = typeof obj.voiceGuidance === 'boolean' ? obj.voiceGuidance : undefined;
   const requiresConfirmation =
-    type === 'PLAN_ROUTE' || type === 'SEARCH_DESTINATION'
+    type === 'PLAN_ROUTE' || type === 'SEARCH_DESTINATION' || type === 'CREATE_REPORT'
       ? true
       : Boolean(obj.requiresConfirmation);
+  const followUpActions = Array.isArray(obj.followUpActions)
+    ? obj.followUpActions
+        .slice(0, 4)
+        .map((step) => parseAndValidateAssistantAction(step))
+        .filter((step) => step.type !== 'NONE')
+    : undefined;
 
   return {
     type,
     requiresConfirmation,
     ...(destinationQuery ? { destinationQuery } : {}),
     ...(originText ? { originText } : {}),
+    ...(stopQuery ? { stopQuery } : {}),
+    ...(stopIndex != null ? { stopIndex } : {}),
+    ...(placeIndex != null ? { placeIndex } : {}),
+    ...(referencePoint ? { referencePoint } : {}),
+    ...(fromIndex != null ? { fromIndex } : {}),
+    ...(toIndex != null ? { toIndex } : {}),
+    ...(routeIndex != null ? { routeIndex } : {}),
     ...(transportMode ? { transportMode } : {}),
     ...(rankingMode ? { rankingMode } : {}),
     ...(preferLessWalking != null ? { preferLessWalking } : {}),
     ...(avoidStairs != null ? { avoidStairs } : {}),
     ...(avoidSteepSlopes != null ? { avoidSteepSlopes } : {}),
+    ...(walkingDistanceLimitMeters != null ? { walkingDistanceLimitMeters } : {}),
+    ...(speechSpeed != null ? { speechSpeed } : {}),
+    ...(audioAlerts != null ? { audioAlerts } : {}),
+    ...(visualAlerts != null ? { visualAlerts } : {}),
+    ...(vibrationEnabled != null ? { vibrationEnabled } : {}),
+    ...(voiceGuidance != null ? { voiceGuidance } : {}),
+    ...(followUpActions && followUpActions.length > 0 ? { followUpActions } : {}),
   };
 }
 
@@ -207,18 +291,31 @@ export function buildSanitizedJourneyContext(params: {
         : journeyDraft.originLabel,
     destinationQuery: journeyDraft.destinationQuery || undefined,
     destinationLabel: journeyDraft.destination?.label,
+    ...(journeyDraft.waypoints?.length
+      ? { waypoints: journeyDraft.waypoints.map((w) => ({ label: w.label })) }
+      : {}),
     transportMode: journeyDraft.transportMode,
     rankingMode: journeyDraft.rankingMode,
     mobility: effectiveMobility,
     activeNavigation: navigationState.isNavigating
       ? {
           isNavigating: true,
+          isPaused: Boolean(navigationState.isPaused),
           stepIndex: navigationState.stepIndex,
           totalSteps: navigationState.totalSteps,
           currentInstruction: navigationState.currentInstruction,
+          lastSpokenInstruction: navigationState.lastSpokenInstruction,
           remainingMeters: navigationState.remainingMeters,
           remainingMinutes: navigationState.remainingMinutes,
           arrivalText: navigationState.arrivalText,
+          ...(navigationState.currentGps
+            ? {
+                currentGps: {
+                  latitude: Number(navigationState.currentGps.latitude.toFixed(4)),
+                  longitude: Number(navigationState.currentGps.longitude.toFixed(4)),
+                },
+              }
+            : {}),
         }
       : { isNavigating: false },
   };
@@ -269,11 +366,41 @@ export function capConversationHistory(
     .filter((h) => h.text.length > 0);
 }
 
+const NON_DESTINATION_PHRASES = new Set([
+  'navigation',
+  'the navigation',
+  'route',
+  'the route',
+  'a route',
+  'fastest route',
+  'cheapest route',
+  'balanced route',
+  'me',
+  'now',
+  'guidance',
+]);
+
 function extractDestinationPhrase(message: string): string | undefined {
-  const m = message.match(
-    /(?:to|towards|for|find|search)\s+([a-zA-Z0-9 ,.-]{2,80}?)(?:\s+(?:with|avoiding|avoid|without|by|on|via)\b|$)/i
+  // Prefer explicit "to / towards <destination>" before "find / search <destination>"
+  // so "find the fastest route to the airport" extracts "airport", not "the fastest route to the airport".
+  const toMatch = message.match(
+    /\b(?:to|towards)\s+([a-zA-Z0-9 ,.-]{2,80}?)(?:\s+(?:with|avoiding|avoid|without|by|on|via)\b|$)/i
   );
-  return m?.[1]?.trim();
+  const rawMatch =
+    toMatch ??
+    message.match(
+      /\b(?:find|search|for)\s+([a-zA-Z0-9 ,.-]{2,80}?)(?:\s+(?:with|avoiding|avoid|without|by|on|via)\b|$)/i
+    );
+  let candidate = rawMatch?.[1]?.trim();
+  if (!candidate) return undefined;
+  candidate = candidate
+    .replace(/^(?:the|a|an)\s+/i, '')
+    .replace(/^(?:nearest|closest)\s+/i, '')
+    .trim();
+  if (!candidate || NON_DESTINATION_PHRASES.has(candidate.toLowerCase())) {
+    return undefined;
+  }
+  return candidate;
 }
 
 export function buildVerifiedNavigationReply(
@@ -343,6 +470,210 @@ export function buildOfflineAssistantResponse(params: {
       lower
     );
 
+  const extractedDest = extractDestinationPhrase(message);
+
+  const wantsStartNav =
+    /\b(start|begin|launch|started)\b.*\b(navigation|navigating|guidance|trip)\b/i.test(
+      lower
+    );
+
+  if (
+    !extractedDest &&
+    !wantsStartNav &&
+    /\b(which one|which of these|closest|nearest|shortest distance|shortest from|closer)\b/i.test(
+      lower
+    )
+  ) {
+    const useHome = /\bhome\b/i.test(lower);
+    return {
+      reply: 'Checking distances from your saved search results...',
+      source: 'OFFLINE_FALLBACK',
+      backendStatus: 'OFFLINE_FALLBACK',
+      notice: reasonNotice,
+      action: {
+        type: 'FIND_CLOSEST_SEARCH_RESULT',
+        referencePoint: useHome ? 'HOME' : 'GPS',
+        requiresConfirmation: false,
+      },
+    };
+  }
+
+  if (/\b(first one|1st one|option 1|number 1)\b/i.test(lower)) {
+    return {
+      reply: 'Selecting the first option.',
+      source: 'OFFLINE_FALLBACK',
+      backendStatus: 'OFFLINE_FALLBACK',
+      notice: reasonNotice,
+      action: { type: 'SELECT_SEARCH_RESULT', placeIndex: 0, requiresConfirmation: false },
+    };
+  }
+  if (/\b(second one|2nd one|option 2|number 2)\b/i.test(lower)) {
+    return {
+      reply: 'Selecting the second option.',
+      source: 'OFFLINE_FALLBACK',
+      backendStatus: 'OFFLINE_FALLBACK',
+      notice: reasonNotice,
+      action: { type: 'SELECT_SEARCH_RESULT', placeIndex: 1, requiresConfirmation: false },
+    };
+  }
+  if (/\b(third one|3rd one|option 3|number 3)\b/i.test(lower)) {
+    return {
+      reply: 'Selecting the third option.',
+      source: 'OFFLINE_FALLBACK',
+      backendStatus: 'OFFLINE_FALLBACK',
+      notice: reasonNotice,
+      action: { type: 'SELECT_SEARCH_RESULT', placeIndex: 2, requiresConfirmation: false },
+    };
+  }
+
+  if (/\b(pause)\b.*\b(navigation|guidance|trip)\b/i.test(lower)) {
+    return {
+      reply: 'Pausing active navigation.',
+      source: 'OFFLINE_FALLBACK',
+      backendStatus: 'OFFLINE_FALLBACK',
+      notice: reasonNotice,
+      action: { type: 'PAUSE_NAVIGATION', requiresConfirmation: false },
+    };
+  }
+
+  if (/\b(resume|continue)\b.*\b(navigation|guidance|trip)\b/i.test(lower)) {
+    return {
+      reply: 'Resuming active navigation.',
+      source: 'OFFLINE_FALLBACK',
+      backendStatus: 'OFFLINE_FALLBACK',
+      notice: reasonNotice,
+      action: { type: 'RESUME_NAVIGATION', requiresConfirmation: false },
+    };
+  }
+
+  if (/\b(end|stop|exit|cancel)\b.*\b(navigation|guidance|trip)\b/i.test(lower)) {
+    return {
+      reply: 'Ending active navigation.',
+      source: 'OFFLINE_FALLBACK',
+      backendStatus: 'OFFLINE_FALLBACK',
+      notice: reasonNotice,
+      action: { type: 'END_NAVIGATION', requiresConfirmation: false },
+    };
+  }
+
+  if (/\b(reroute|recalculate)\b/i.test(lower)) {
+    return {
+      reply: 'Recalculating route from your current GPS location.',
+      source: 'OFFLINE_FALLBACK',
+      backendStatus: 'OFFLINE_FALLBACK',
+      notice: reasonNotice,
+      action: { type: 'REROUTE_FROM_GPS', requiresConfirmation: false },
+    };
+  }
+
+  if (
+    /\badd\b/i.test(lower) &&
+    /\b(it|that|this|first|1st|second|2nd|third|3rd)\b/i.test(lower) &&
+    /\b(way|route|stop|trip|journey)\b/i.test(lower)
+  ) {
+    const placeIndex = /\b(second|2nd)\b/i.test(lower)
+      ? 1
+      : /\b(third|3rd)\b/i.test(lower)
+        ? 2
+        : 0;
+    return {
+      reply: 'Adding that stop to your route.',
+      source: 'OFFLINE_FALLBACK',
+      backendStatus: 'OFFLINE_FALLBACK',
+      notice: reasonNotice,
+      action: { type: 'ADD_STOP', placeIndex, requiresConfirmation: false },
+    };
+  }
+
+  const nearbyOnWayMatch = lower.match(
+    /\b(?:find|check|any|is there|are there|search)\s+(?:a|an|any|some)?\s*([a-z0-9 ]{2,50}?)\s+(?:on the way|on my way|near me|nearby|around here)\b/i
+  );
+  if (nearbyOnWayMatch?.[1]) {
+    const stopQuery = nearbyOnWayMatch[1].trim();
+    return {
+      reply: `Checking nearby ${stopQuery}...`,
+      source: 'OFFLINE_FALLBACK',
+      backendStatus: 'OFFLINE_FALLBACK',
+      notice: reasonNotice,
+      action: { type: 'SEARCH_NEARBY', stopQuery, requiresConfirmation: false },
+    };
+  }
+
+  const addStopMatch = lower.match(/\badd\s+(?:a\s+)?(.+?)(?:\s+on the way|\s+on my way|\s+as a stop|\s+to (?:the |my )?route|$)/i);
+  if (/\badd\b/i.test(lower) && /\b(stop|way|route|petrol|atm|pharmacy|hospital|station)\b/i.test(lower) && addStopMatch?.[1]) {
+    const stopQuery = addStopMatch[1].replace(/\b(?:stop|waypoint|it|that|this)\b/gi, '').trim();
+    if (stopQuery) {
+      return {
+        reply: `Adding stop "${stopQuery}" and updating your route.`,
+        source: 'OFFLINE_FALLBACK',
+        backendStatus: 'OFFLINE_FALLBACK',
+        notice: reasonNotice,
+        action: { type: 'ADD_STOP', stopQuery, requiresConfirmation: false },
+      };
+    }
+    return {
+      reply: 'Adding that stop to your route.',
+      source: 'OFFLINE_FALLBACK',
+      backendStatus: 'OFFLINE_FALLBACK',
+      notice: reasonNotice,
+      action: { type: 'ADD_STOP', placeIndex: 0, requiresConfirmation: false },
+    };
+  }
+
+  if (wantsStartNav && !extractedDest) {
+    const hasRouteOrDest = Boolean(
+      journeyDraft.selectedRoute ||
+        latestComputedRoutes.length > 0 ||
+        journeyDraft.destination
+    );
+    return {
+      reply: hasRouteOrDest
+        ? 'Starting live turn-by-turn navigation now.'
+        : 'Tell me your destination first, or open Journey Planner.',
+      source: 'OFFLINE_FALLBACK',
+      backendStatus: 'OFFLINE_FALLBACK',
+      notice: reasonNotice,
+      action: { type: 'START_NAVIGATION', requiresConfirmation: false },
+    };
+  }
+
+  if (/\bopen\s+(home|map)\b/i.test(lower)) {
+    return {
+      reply: 'Opening Home map.',
+      source: 'OFFLINE_FALLBACK',
+      backendStatus: 'OFFLINE_FALLBACK',
+      notice: reasonNotice,
+      action: { type: 'OPEN_HOME', requiresConfirmation: false },
+    };
+  }
+  if (/\bopen\s+(?:journey\s+)?planner\b/i.test(lower)) {
+    return {
+      reply: 'Opening Journey Planner.',
+      source: 'OFFLINE_FALLBACK',
+      backendStatus: 'OFFLINE_FALLBACK',
+      notice: reasonNotice,
+      action: { type: 'OPEN_PLANNER', requiresConfirmation: false },
+    };
+  }
+  if (/\bopen\s+profile\b/i.test(lower)) {
+    return {
+      reply: 'Opening your Profile & Preferences.',
+      source: 'OFFLINE_FALLBACK',
+      backendStatus: 'OFFLINE_FALLBACK',
+      notice: reasonNotice,
+      action: { type: 'OPEN_PROFILE', requiresConfirmation: false },
+    };
+  }
+  if (/\bopen\s+(?:accessibility\s+)?reports?\b/i.test(lower)) {
+    return {
+      reply: 'Opening Accessibility Reports.',
+      source: 'OFFLINE_FALLBACK',
+      backendStatus: 'OFFLINE_FALLBACK',
+      notice: reasonNotice,
+      action: { type: 'OPEN_REPORTS', requiresConfirmation: false },
+    };
+  }
+
   if (/\b(repeat|last instruction|current instruction|what step)\b/i.test(lower)) {
     return {
       reply: buildVerifiedNavigationReply('REPEAT_LAST_INSTRUCTION', navigationState),
@@ -391,16 +722,18 @@ export function buildOfflineAssistantResponse(params: {
     /\b(plan|route|go to|navigate|take me|directions|find|search|destination)\b/i.test(
       lower
     ) ||
+    wantsStartNav ||
     avoidStairs ||
     lessWalk
   ) {
     const dest =
-      extractDestinationPhrase(message) ||
+      extractedDest ||
       journeyDraft.destination?.label ||
       journeyDraft.destinationQuery ||
       undefined;
     const isSearchOnly =
       /\b(find|search)\b/i.test(lower) &&
+      !wantsStartNav &&
       !/\b(plan|route|go to|directions)\b/i.test(lower);
     const transportMode: TransportMode | undefined = /\bwalk/i.test(lower)
       ? /\b(less walk|avoid)\b/i.test(lower)
@@ -412,17 +745,33 @@ export function buildOfflineAssistantResponse(params: {
           ? 'DRIVE'
           : undefined;
 
+    const rankingMode: RankingMode | undefined = /\bfastest\b/i.test(lower)
+      ? 'FASTEST'
+      : /\bcheapest\b/i.test(lower)
+        ? 'CHEAPEST'
+        : /\bbalanced\b/i.test(lower)
+          ? 'BALANCED'
+          : undefined;
+
     const action: ValidatedAssistantAction = {
       type: dest
         ? isSearchOnly
           ? 'SEARCH_DESTINATION'
           : 'PLAN_ROUTE'
         : 'PLAN_ROUTE',
-      requiresConfirmation: true,
+      requiresConfirmation: !wantsStartNav,
       ...(dest ? { destinationQuery: dest } : {}),
       ...(transportMode ? { transportMode } : {}),
+      ...(rankingMode ? { rankingMode } : {}),
       ...(lessWalk ? { preferLessWalking: true } : {}),
       ...(avoidStairs ? { avoidStairs: true } : {}),
+      ...(wantsStartNav && dest
+        ? {
+            followUpActions: [
+              { type: 'START_NAVIGATION', requiresConfirmation: false },
+            ],
+          }
+        : {}),
     };
 
     const noteParts: string[] = [];

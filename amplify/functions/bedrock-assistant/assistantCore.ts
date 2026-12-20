@@ -14,11 +14,38 @@ export const BEDROCK_TIMEOUT_MS = 18000;
 
 export const ALLOWED_ACTION_TYPES = [
   'NONE',
+  'OPEN_HOME',
+  'OPEN_PLANNER',
+  'OPEN_ASSISTANT',
+  'OPEN_PROFILE',
+  'OPEN_REPORTS',
+  'OPEN_ROUTES',
   'SEARCH_DESTINATION',
+  'SEARCH_NEARBY',
+  'GET_PLACE_DETAILS',
+  'FIND_CLOSEST_SEARCH_RESULT',
+  'SELECT_SEARCH_RESULT',
   'PLAN_ROUTE',
   'EXPLAIN_ROUTES',
-  'REPEAT_LAST_INSTRUCTION',
+  'SELECT_ROUTE',
+  'START_NAVIGATION',
+  'PAUSE_NAVIGATION',
+  'RESUME_NAVIGATION',
+  'END_NAVIGATION',
   'NAVIGATION_STATUS',
+  'NEXT_MANEUVER',
+  'REPEAT_LAST_INSTRUCTION',
+  'REROUTE_FROM_GPS',
+  'CHANGE_DESTINATION',
+  'ADD_STOP',
+  'REMOVE_STOP',
+  'REORDER_STOPS',
+  'GET_MOBILITY_PREFERENCES',
+  'UPDATE_MOBILITY_PREFERENCES',
+  'UPDATE_INTERFACE_PREFERENCES',
+  'LIST_REPORTS',
+  'CREATE_REPORT',
+  'UPDATE_REPORT',
 ] as const;
 
 export type AssistantActionType = (typeof ALLOWED_ACTION_TYPES)[number];
@@ -30,11 +57,25 @@ export interface ValidatedAssistantAction {
   requiresConfirmation: boolean;
   destinationQuery?: string;
   originText?: string;
+  stopQuery?: string;
+  stopIndex?: number;
+  placeIndex?: number;
+  referencePoint?: 'HOME' | 'GPS';
+  fromIndex?: number;
+  toIndex?: number;
+  routeIndex?: number;
   transportMode?: AllowedTransportMode;
   rankingMode?: AllowedRankingMode;
   preferLessWalking?: boolean;
   avoidStairs?: boolean;
   avoidSteepSlopes?: boolean;
+  walkingDistanceLimitMeters?: number;
+  speechSpeed?: number;
+  audioAlerts?: boolean;
+  visualAlerts?: boolean;
+  vibrationEnabled?: boolean;
+  voiceGuidance?: boolean;
+  followUpActions?: ValidatedAssistantAction[];
 }
 
 export interface HistoryTurnInput {
@@ -220,20 +261,42 @@ export function sanitizeActiveJourneyContext(raw: unknown): Record<string, unkno
   if (isPlainObject(stripped.activeNavigation)) {
     const nav: Record<string, unknown> = {
       isNavigating: Boolean(stripped.activeNavigation.isNavigating),
+      isPaused: Boolean(stripped.activeNavigation.isPaused),
     };
     const stepIndex = cleanNum(stripped.activeNavigation.stepIndex);
     const totalSteps = cleanNum(stripped.activeNavigation.totalSteps);
     const remainingMeters = cleanNum(stripped.activeNavigation.remainingMeters);
     const remainingMinutes = cleanNum(stripped.activeNavigation.remainingMinutes);
     const currentInstruction = cleanString(stripped.activeNavigation.currentInstruction, 280);
+    const lastSpokenInstruction = cleanString(stripped.activeNavigation.lastSpokenInstruction, 280);
     const arrivalText = cleanString(stripped.activeNavigation.arrivalText, 80);
     if (stepIndex != null) nav.stepIndex = stepIndex;
     if (totalSteps != null) nav.totalSteps = totalSteps;
     if (remainingMeters != null) nav.remainingMeters = remainingMeters;
     if (remainingMinutes != null) nav.remainingMinutes = remainingMinutes;
     if (currentInstruction) nav.currentInstruction = currentInstruction;
+    if (lastSpokenInstruction) nav.lastSpokenInstruction = lastSpokenInstruction;
     if (arrivalText) nav.arrivalText = arrivalText;
+    if (isPlainObject(stripped.activeNavigation.currentGps)) {
+      const lat = cleanNum(stripped.activeNavigation.currentGps.latitude);
+      const lng = cleanNum(stripped.activeNavigation.currentGps.longitude);
+      if (lat != null && lng != null) {
+        nav.currentGps = {
+          latitude: Number(lat.toFixed(4)),
+          longitude: Number(lng.toFixed(4)),
+        };
+      }
+    }
     out.activeNavigation = nav;
+  }
+
+  if (Array.isArray(stripped.waypoints)) {
+    const stops = stripped.waypoints
+      .slice(0, 6)
+      .filter(isPlainObject)
+      .map((w) => cleanString(w.label, 100))
+      .filter((l): l is string => Boolean(l));
+    if (stops.length > 0) out.waypoints = stops;
   }
 
   if (isPlainObject(stripped.weather)) {
@@ -307,6 +370,16 @@ export function validateSuggestedAction(raw: unknown): ValidatedAssistantAction 
 
   const destinationQuery = cleanString(raw.destinationQuery, 120);
   const originText = cleanString(raw.originText, 120);
+  const stopQuery = cleanString(raw.stopQuery, 120);
+  const stopIndex = cleanNum(raw.stopIndex);
+  const placeIndex = cleanNum(raw.placeIndex);
+  const referencePoint =
+    raw.referencePoint === 'HOME' || raw.referencePoint === 'GPS'
+      ? raw.referencePoint
+      : undefined;
+  const fromIndex = cleanNum(raw.fromIndex);
+  const toIndex = cleanNum(raw.toIndex);
+  const routeIndex = cleanNum(raw.routeIndex);
   const transportMode =
     raw.transportMode === 'DRIVE' ||
     raw.transportMode === 'TRANSIT' ||
@@ -323,21 +396,48 @@ export function validateSuggestedAction(raw: unknown): ValidatedAssistantAction 
   const preferLessWalking = cleanBool(raw.preferLessWalking);
   const avoidStairs = cleanBool(raw.avoidStairs);
   const avoidSteepSlopes = cleanBool(raw.avoidSteepSlopes);
+  const walkingDistanceLimitMeters = cleanNum(raw.walkingDistanceLimitMeters);
+  const speechSpeed = cleanNum(raw.speechSpeed);
+  const audioAlerts = cleanBool(raw.audioAlerts);
+  const visualAlerts = cleanBool(raw.visualAlerts);
+  const vibrationEnabled = cleanBool(raw.vibrationEnabled);
+  const voiceGuidance = cleanBool(raw.voiceGuidance);
   const requiresConfirmation =
-    type === 'PLAN_ROUTE' || type === 'SEARCH_DESTINATION'
+    type === 'PLAN_ROUTE' || type === 'SEARCH_DESTINATION' || type === 'CREATE_REPORT'
       ? true
       : Boolean(raw.requiresConfirmation);
+
+  const followUpActions = Array.isArray(raw.followUpActions)
+    ? raw.followUpActions
+        .slice(0, 4)
+        .map((step) => validateSuggestedAction(step))
+        .filter((step) => step.type !== 'NONE')
+    : undefined;
 
   return {
     type,
     requiresConfirmation,
     ...(destinationQuery ? { destinationQuery } : {}),
     ...(originText ? { originText } : {}),
+    ...(stopQuery ? { stopQuery } : {}),
+    ...(stopIndex != null ? { stopIndex } : {}),
+    ...(placeIndex != null ? { placeIndex } : {}),
+    ...(referencePoint ? { referencePoint } : {}),
+    ...(fromIndex != null ? { fromIndex } : {}),
+    ...(toIndex != null ? { toIndex } : {}),
+    ...(routeIndex != null ? { routeIndex } : {}),
     ...(transportMode ? { transportMode } : {}),
     ...(rankingMode ? { rankingMode } : {}),
     ...(preferLessWalking != null ? { preferLessWalking } : {}),
     ...(avoidStairs != null ? { avoidStairs } : {}),
     ...(avoidSteepSlopes != null ? { avoidSteepSlopes } : {}),
+    ...(walkingDistanceLimitMeters != null ? { walkingDistanceLimitMeters } : {}),
+    ...(speechSpeed != null ? { speechSpeed } : {}),
+    ...(audioAlerts != null ? { audioAlerts } : {}),
+    ...(visualAlerts != null ? { visualAlerts } : {}),
+    ...(vibrationEnabled != null ? { vibrationEnabled } : {}),
+    ...(voiceGuidance != null ? { voiceGuidance } : {}),
+    ...(followUpActions && followUpActions.length > 0 ? { followUpActions } : {}),
   };
 }
 
@@ -388,6 +488,11 @@ export const ASSISTANT_TOOLS: Tool[] = [
             },
             destinationQuery: { type: 'string' },
             originText: { type: 'string' },
+            stopQuery: { type: 'string' },
+            stopIndex: { type: 'number' },
+            fromIndex: { type: 'number' },
+            toIndex: { type: 'number' },
+            routeIndex: { type: 'number' },
             transportMode: {
               type: 'string',
               enum: ['DRIVE', 'TRANSIT', 'WALK', 'MULTIMODAL'],
@@ -399,6 +504,25 @@ export const ASSISTANT_TOOLS: Tool[] = [
             preferLessWalking: { type: 'boolean' },
             avoidStairs: { type: 'boolean' },
             avoidSteepSlopes: { type: 'boolean' },
+            walkingDistanceLimitMeters: { type: 'number' },
+            speechSpeed: { type: 'number' },
+            audioAlerts: { type: 'boolean' },
+            visualAlerts: { type: 'boolean' },
+            vibrationEnabled: { type: 'boolean' },
+            voiceGuidance: { type: 'boolean' },
+            followUpActions: {
+              type: 'array',
+              description: 'Optional chained actions to run after the primary action.',
+              items: {
+                type: 'object',
+                properties: {
+                  actionType: { type: 'string', enum: [...ALLOWED_ACTION_TYPES] },
+                  destinationQuery: { type: 'string' },
+                  stopQuery: { type: 'string' },
+                  routeIndex: { type: 'number' },
+                },
+              },
+            },
           },
           required: ['reply', 'actionType'],
         },
