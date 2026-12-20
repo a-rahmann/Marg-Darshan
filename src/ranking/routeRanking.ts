@@ -51,14 +51,16 @@ export function rankRoutes(
   overrides?: TemporaryJourneyOverrides,
   nowMs: number = Date.now()
 ): RankedRouteResult[] {
+  const safeCandidates = Array.isArray(candidates) ? candidates : [];
+  const safeReports = Array.isArray(reports) ? reports : [];
   const mobility = resolveEffectiveMobility(mobilityBase, overrides);
-  const confirmedReports = reports.filter((r) => isConfirmedAndActiveReport(r, nowMs));
+  const confirmedReports = safeReports.filter((r) => isConfirmedAndActiveReport(r, nowMs));
   const requiresStepFree =
     mobility.stairPreference === 'NO' || mobility.mobilityAid === 'WHEELCHAIR';
   const avoidsSlopes =
     mobility.slopePreference === 'NO' || mobility.mobilityAid === 'WHEELCHAIR';
 
-  const evaluated: RankedRouteResult[] = candidates.map((route) => {
+  const evaluated: RankedRouteResult[] = safeCandidates.map((route) => {
     // 1. Strict hard constraints
     if (requiresStepFree && route.hasKnownStairs === true) {
       return {

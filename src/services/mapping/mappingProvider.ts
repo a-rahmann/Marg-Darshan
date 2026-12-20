@@ -53,17 +53,25 @@ export interface MappingProvider {
 }
 
 function parseJsonSafe<T>(raw: unknown, fallback: T): T {
-  if (typeof raw === 'string') {
+  let current: unknown = raw;
+  for (let i = 0; i < 3 && typeof current === 'string'; i += 1) {
+    const trimmed = current.trim();
+    if (!trimmed) return fallback;
     try {
-      return JSON.parse(raw) as T;
+      current = JSON.parse(trimmed);
     } catch {
       return fallback;
     }
   }
-  if (raw && typeof raw === 'object') {
-    return raw as T;
+  if (current && typeof current === 'object') {
+    return current as T;
   }
   return fallback;
+}
+
+function parseJsonArraySafe<T>(raw: unknown): T[] {
+  const parsed = parseJsonSafe<unknown>(raw, []);
+  return Array.isArray(parsed) ? (parsed as T[]) : [];
 }
 
 class AmplifyAwsLocationMappingProvider implements MappingProvider {
@@ -131,8 +139,10 @@ class AmplifyAwsLocationMappingProvider implements MappingProvider {
         });
 
         if (!errors?.length && data?.status === 'OK') {
-          const parsed = parseJsonSafe<PlaceCandidate[]>(data.placesJson, []);
-          return { places: parsed, source: 'AMAZON_LOCATION_PLACES' };
+          const parsed = parseJsonArraySafe<PlaceCandidate>(data.placesJson);
+          if (parsed.length > 0) {
+            return { places: parsed, source: 'AMAZON_LOCATION_PLACES' };
+          }
         }
       } catch {
         // Offline or unauthenticated -> explicit fallback below
@@ -168,15 +178,10 @@ class AmplifyAwsLocationMappingProvider implements MappingProvider {
         });
 
         if (!errors?.length && data?.status === 'OK') {
-          const routes = parseJsonSafe<RouteOption[]>(data.routesJson, []);
+          const routes = parseJsonArraySafe<RouteOption>(data.routesJson);
           if (routes.length > 0) {
             return { routes, source: 'AMAZON_LOCATION_ROUTES' };
           }
-          return {
-            routes: [],
-            source: 'AMAZON_LOCATION_ROUTES',
-            notice: 'No routes returned by Amazon Location GeoRoutes for these locations.',
-          };
         }
 
         if (data?.status === 'UNCONFIGURED_API_KEY') {
