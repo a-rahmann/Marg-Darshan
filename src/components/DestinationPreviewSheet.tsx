@@ -179,14 +179,14 @@ export function DestinationPreviewSheet({
                 },
               ]}
             >
-              <Ionicons name="bookmark" size={11} color={theme.colors.primary} />
+              <Ionicons name="bookmark" size={14} color={theme.colors.primary} />
               <Text
                 numberOfLines={1}
                 style={{
                   color: theme.colors.primary,
-                  fontSize: 11,
+                  fontSize: 13,
                   fontWeight: '700',
-                  maxWidth: 96,
+                  maxWidth: 140,
                 }}
               >
                 {saved.label}
@@ -758,9 +758,9 @@ const styles = StyleSheet.create({
   quickChip: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 9,
-    paddingVertical: 4,
+    gap: 5,
+    paddingHorizontal: 13,
+    paddingVertical: 7,
     borderRadius: 99,
     borderWidth: 1,
   },

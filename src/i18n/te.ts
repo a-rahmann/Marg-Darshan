@@ -6,9 +6,21 @@ export const te: TranslationDictionary = {
   devModeNotice: '',
   tabs: {
     home: 'హోమ్',
+    planner: 'ప్లానర్',
     assistant: 'సహాయకుడు',
     reports: 'నివేదికలు',
     profile: 'ప్రొఫైల్',
+  },
+  sidebar: {
+    editProfile: 'ప్రొఫైల్ సవరించండి',
+    editProfileSub: 'వ్యక్తిగత సమాచారం, చలనశీలత & ప్రాధాన్యతలు',
+    history: 'చరిత్ర',
+    historySub: 'ఇటీవల వెతికిన & సందర్శించిన స్థలాలు',
+    savedLocations: 'సేవ్ చేసిన స్థలాలు',
+    savedLocationsSub: 'త్వరిత రూటింగ్ కోసం ఇల్లు, ఆఫీసు & ఇష్టమైనవి',
+    helpCenters: 'సహాయ కేంద్రాలు',
+    helpCentersSub: 'అత్యవసర సంప్రదింపు, హెల్ప్‌లైన్ & సహాయం',
+    signOut: 'సైన్ అవుట్',
   },
   common: {
     language: 'భాష',

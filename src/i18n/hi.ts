@@ -6,9 +6,21 @@ export const hi: TranslationDictionary = {
   devModeNotice: '',
   tabs: {
     home: 'होम',
+    planner: 'प्लानर',
     assistant: 'सहायक',
     reports: 'रिपोर्ट',
     profile: 'प्रोफ़ाइल',
+  },
+  sidebar: {
+    editProfile: 'प्रोफ़ाइल संपादित करें',
+    editProfileSub: 'व्यक्तिगत जानकारी, गतिशीलता और प्राथमिकताएँ',
+    history: 'इतिहास',
+    historySub: 'हाल ही में खोजे और देखे गए स्थान',
+    savedLocations: 'सेव किए गए स्थान',
+    savedLocationsSub: 'त्वरित रूटिंग के लिए घर, कार्य और पसंदीदा स्थान',
+    helpCenters: 'सहायता केंद्र',
+    helpCentersSub: 'आपातकालीन संपर्क, हेल्पलाइन और सहायता',
+    signOut: 'साइन आउट',
   },
   common: {
     language: 'भाषा',
