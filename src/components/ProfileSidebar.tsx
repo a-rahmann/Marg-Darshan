@@ -66,8 +66,7 @@ function ProfileSidebarContent({
     favoritePlaces,
     saveSavedPlace,
     toggleFavoritePlace,
-    updatePersonalDraft,
-    saveProfileChanges,
+    setPreferredLanguage,
     signOut,
   } = useAppState();
   const t = getTranslations(profile.personal.preferredLanguage);
@@ -547,8 +546,11 @@ function ProfileSidebarContent({
                           <Pressable
                             key={opt.code}
                             onPress={() => {
-                              updatePersonalDraft({ preferredLanguage: opt.code });
-                              void saveProfileChanges();
+                              void triggerNavigationHaptic(
+                                'SELECTION',
+                                profile.interfacePrefs.vibrationEnabled
+                              );
+                              void setPreferredLanguage(opt.code);
                             }}
                             accessibilityRole="button"
                             accessibilityState={{ selected: active }}
