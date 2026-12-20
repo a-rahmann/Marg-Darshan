@@ -65,21 +65,29 @@ export function createAwsSnsPublisher(
   region = process.env.AWS_REGION || 'ap-south-1'
 ): SnsPublisher {
   const client = new SNSClient({ region });
+  const senderId = process.env.SNS_SMS_SENDER_ID?.trim();
   return async ({ phoneNumber, message }) => {
+    const messageAttributes: Record<
+      string,
+      { DataType: string; StringValue: string }
+    > = {
+      'AWS.SNS.SMS.SMSType': {
+        DataType: 'String',
+        StringValue: 'Transactional',
+      },
+    };
+    if (senderId) {
+      messageAttributes['AWS.SNS.SMS.SenderID'] = {
+        DataType: 'String',
+        StringValue: senderId,
+      };
+    }
+
     const res = await client.send(
       new PublishCommand({
         PhoneNumber: phoneNumber,
         Message: message,
-        MessageAttributes: {
-          'AWS.SNS.SMS.SMSType': {
-            DataType: 'String',
-            StringValue: 'Transactional',
-          },
-          'AWS.SNS.SMS.SenderID': {
-            DataType: 'String',
-            StringValue: 'MARGDARSHN',
-          },
-        },
+        MessageAttributes: messageAttributes,
       })
     );
     return { messageId: res.MessageId };
