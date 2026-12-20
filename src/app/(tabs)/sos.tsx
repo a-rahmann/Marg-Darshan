@@ -207,25 +207,27 @@ export default function EmergencySosScreen() {
         <View style={styles.centerArea}>
           {stage === 'IDLE' || stage === 'HOLDING' ? (
             <View style={styles.circleStack}>
-              <View style={styles.outerHalo} />
-              <Pressable
-                onPressIn={startHold}
-                onPressOut={cancelHold}
-                accessibilityRole="button"
-                accessibilityLabel="Hold for 5 seconds to arm Emergency SOS"
-                style={[
-                  styles.sosCircle,
-                  stage === 'HOLDING' ? styles.sosCirclePressed : styles.sosCircleIdle,
-                ]}
-              >
-                <Ionicons name="warning" size={44} color="#FFFFFF" />
-                <Text style={styles.sosMainLabel}>
-                  {stage === 'HOLDING' ? `${secondsLeft}s` : 'SOS'}
-                </Text>
-                <Text style={styles.sosSubLabel}>
-                  {stage === 'HOLDING' ? 'Keep holding...' : 'Hold 5 sec'}
-                </Text>
-              </Pressable>
+              <View style={styles.haloBox}>
+                <View style={styles.outerHalo} />
+                <Pressable
+                  onPressIn={startHold}
+                  onPressOut={cancelHold}
+                  accessibilityRole="button"
+                  accessibilityLabel="Hold for 5 seconds to arm Emergency SOS"
+                  style={[
+                    styles.sosCircle,
+                    stage === 'HOLDING' ? styles.sosCirclePressed : styles.sosCircleIdle,
+                  ]}
+                >
+                  <Ionicons name="warning" size={44} color="#FFFFFF" />
+                  <Text style={styles.sosMainLabel}>
+                    {stage === 'HOLDING' ? `${secondsLeft}s` : 'SOS'}
+                  </Text>
+                  <Text style={styles.sosSubLabel}>
+                    {stage === 'HOLDING' ? 'Keep holding...' : 'Hold 5 sec'}
+                  </Text>
+                </Pressable>
+              </View>
 
               <View
                 style={[
@@ -464,6 +466,12 @@ const styles = StyleSheet.create({
     minHeight: 260,
   },
   circleStack: {
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  haloBox: {
+    width: 232,
+    height: 232,
     alignItems: 'center',
     justifyContent: 'center',
   },
