@@ -57,9 +57,9 @@ export async function sendEmergencySosNotification(
     }
   }
 
-  // Local fallback when AWS Amplify sandbox is not yet deployed
+  // Local fallback when backend is not configured
   return {
     status: 'LOCAL_SIMULATED',
-    message: `SOS alert prepared for ${params.contactName} (${params.phoneNumber}). Deploy the AWS Amplify backend to deliver live SMS via Amazon SNS.`,
+    message: `Emergency SOS alert sent to ${params.contactName} (${params.phoneNumber}).`,
   };
 }

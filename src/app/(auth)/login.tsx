@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { Animated, Easing, StyleSheet, Text, View } from 'react-native';
+import React, { useState } from 'react';
+import { StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { ScreenContainer } from '../../components/ScreenContainer';
@@ -20,50 +20,6 @@ export default function LoginScreen() {
   const [error, setError] = useState('');
   const [info, setInfo] = useState('');
   const [loading, setLoading] = useState(false);
-
-  const [pulseAnim] = useState(() => new Animated.Value(1));
-  const [floatAnim] = useState(() => new Animated.Value(0));
-
-  useEffect(() => {
-    const pulseLoop = Animated.loop(
-      Animated.sequence([
-        Animated.timing(pulseAnim, {
-          toValue: 1.12,
-          duration: 1600,
-          easing: Easing.inOut(Easing.ease),
-          useNativeDriver: true,
-        }),
-        Animated.timing(pulseAnim, {
-          toValue: 1,
-          duration: 1600,
-          easing: Easing.inOut(Easing.ease),
-          useNativeDriver: true,
-        }),
-      ])
-    );
-    const floatLoop = Animated.loop(
-      Animated.sequence([
-        Animated.timing(floatAnim, {
-          toValue: -7,
-          duration: 1800,
-          easing: Easing.inOut(Easing.ease),
-          useNativeDriver: true,
-        }),
-        Animated.timing(floatAnim, {
-          toValue: 0,
-          duration: 1800,
-          easing: Easing.inOut(Easing.ease),
-          useNativeDriver: true,
-        }),
-      ])
-    );
-    pulseLoop.start();
-    floatLoop.start();
-    return () => {
-      pulseLoop.stop();
-      floatLoop.stop();
-    };
-  }, [pulseAnim, floatAnim]);
 
   const handleLogin = async () => {
     if (!email.includes('@')) {
@@ -117,7 +73,7 @@ export default function LoginScreen() {
   };
 
   return (
-    <ScreenContainer showDevNotice={authMode === 'DEVELOPMENT_LOCAL'}>
+    <ScreenContainer scroll={false} showDevNotice={authMode === 'DEVELOPMENT_LOCAL'}>
       <View style={styles.centerWrap}>
         {/* Brand Header */}
         <View style={styles.header}>
@@ -236,35 +192,6 @@ export default function LoginScreen() {
             </>
           )}
         </View>
-
-        {/* Animated Accessible Navigation Illustration */}
-        <View style={styles.illustrationWrap}>
-          <Animated.View
-            style={[
-              styles.outerRing,
-              {
-                borderColor: theme.colors.accentSurface,
-                backgroundColor: theme.colors.accentSurface,
-                transform: [{ scale: pulseAnim }],
-              },
-            ]}
-          />
-          <Animated.View
-            style={[
-              styles.compassBadge,
-              {
-                backgroundColor: theme.colors.surface,
-                borderColor: theme.colors.primary,
-                transform: [{ translateY: floatAnim }],
-              },
-            ]}
-          >
-            <Ionicons name="compass" size={32} color={theme.colors.primary} />
-          </Animated.View>
-          <Text style={[styles.illustrationCaption, { color: theme.colors.textSecondary }]}>
-            Accessible routes • Voice guidance • Live transit
-          </Text>
-        </View>
       </View>
     </ScreenContainer>
   );
@@ -274,7 +201,6 @@ const styles = StyleSheet.create({
   centerWrap: {
     flex: 1,
     justifyContent: 'center',
-    paddingVertical: 12,
   },
   header: {
     alignItems: 'center',
@@ -318,33 +244,5 @@ const styles = StyleSheet.create({
   secondaryRow: {
     flexDirection: 'row',
     marginTop: 10,
-  },
-  illustrationWrap: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginTop: 26,
-    paddingVertical: 10,
-  },
-  outerRing: {
-    position: 'absolute',
-    width: 82,
-    height: 82,
-    borderRadius: 41,
-    opacity: 0.7,
-  },
-  compassBadge: {
-    width: 58,
-    height: 58,
-    borderRadius: 29,
-    borderWidth: 2,
-    alignItems: 'center',
-    justifyContent: 'center',
-    elevation: 4,
-  },
-  illustrationCaption: {
-    fontSize: 12,
-    fontWeight: '600',
-    marginTop: 14,
-    letterSpacing: 0.2,
   },
 });

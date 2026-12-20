@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Image, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Image, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -343,12 +343,96 @@ export default function HomeDashboardScreen() {
         </Pressable>
       </View>
 
-      {/* Floating Map Type & Details + North Compass buttons (below top search bar, right edge) */}
+      {/* Quick-category bar directly below search bar (inset from screen edges) */}
+      <View
+        pointerEvents="box-none"
+        style={[
+          styles.topChipsWrap,
+          { top: Math.max(insets.top, 12) + 58 },
+        ]}
+      >
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.topChipsRow}
+        >
+          {homePlace ? (
+            <Pressable
+              onPress={() => handleSelectPlace(homePlace)}
+              style={[
+                styles.topChip,
+                {
+                  backgroundColor: theme.colors.accentSurface,
+                  borderColor: theme.colors.primary,
+                },
+              ]}
+            >
+              <Ionicons name="home-outline" size={13} color={theme.colors.primary} />
+              <Text style={{ color: theme.colors.primary, fontSize: 11.5, fontWeight: '700' }}>
+                {t.map.homeChip}
+              </Text>
+            </Pressable>
+          ) : null}
+          {favoritePlaces.slice(0, 3).map((saved) => (
+            <Pressable
+              key={saved.id}
+              onPress={() => handleSelectPlace(saved)}
+              style={[
+                styles.topChip,
+                {
+                  backgroundColor: theme.colors.accentSurface,
+                  borderColor: theme.colors.primary,
+                },
+              ]}
+            >
+              <Ionicons name="bookmark" size={13} color={theme.colors.primary} />
+              <Text
+                numberOfLines={1}
+                style={{
+                  color: theme.colors.primary,
+                  fontSize: 11.5,
+                  fontWeight: '700',
+                  maxWidth: 110,
+                }}
+              >
+                {saved.label}
+              </Text>
+            </Pressable>
+          ))}
+          {[
+            { label: t.map.busStops, query: 'bus stop', icon: 'bus-outline' as const },
+            { label: t.map.metro, query: 'metro station', icon: 'subway-outline' as const },
+            { label: t.map.railway, query: 'railway station', icon: 'train-outline' as const },
+            { label: t.map.hospitals, query: 'hospital', icon: 'medkit-outline' as const },
+            { label: t.map.cafes, query: 'cafe', icon: 'cafe-outline' as const },
+            { label: t.map.parks, query: 'park', icon: 'leaf-outline' as const },
+          ].map((item) => (
+            <Pressable
+              key={item.label}
+              onPress={() => openSearch(item.query)}
+              style={[styles.topChip, glassSurfaceStyle]}
+            >
+              <Ionicons name={item.icon} size={13} color={theme.colors.primary} />
+              <Text
+                style={{
+                  color: theme.colors.textPrimary,
+                  fontSize: 11.5,
+                  fontWeight: '600',
+                }}
+              >
+                {item.label}
+              </Text>
+            </Pressable>
+          ))}
+        </ScrollView>
+      </View>
+
+      {/* Floating Map Type & Details + North Compass buttons (below quick chips, right edge) */}
       <View
         pointerEvents="box-none"
         style={[
           styles.layersFloatWrap,
-          { top: Math.max(insets.top, 12) + 66, gap: 8 },
+          { top: Math.max(insets.top, 12) + 104, gap: 8 },
         ]}
       >
         <Pressable
@@ -511,6 +595,32 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  topChipsWrap: {
+    position: 'absolute',
+    left: 24,
+    right: 24,
+    zIndex: 18,
+  },
+  topChipsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    paddingVertical: 2,
+  },
+  topChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 11,
+    paddingVertical: 7,
+    borderRadius: 99,
+    borderWidth: 1,
+    elevation: 4,
+    shadowColor: '#000',
+    shadowOpacity: 0.1,
+    shadowRadius: 5,
+    shadowOffset: { width: 0, height: 2 },
   },
   layersFloatWrap: {
     position: 'absolute',
