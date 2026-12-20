@@ -6,6 +6,7 @@ import { AppProvider, useAppState } from '../context/AppContext';
 import { ThemeProvider, useAppTheme } from '../theme/ThemeContext';
 import { configureAmplifyIfReady } from '../services/aws/amplifyConfig';
 import { GlobalVoiceWakeAgent } from '../components/GlobalVoiceWakeAgent';
+import { FloatingNavBar } from '../components/FloatingNavBar';
 
 configureAmplifyIfReady();
 
@@ -93,6 +94,7 @@ function ThemedRoot() {
   return (
     <ThemeProvider interfacePrefs={profile.interfacePrefs}>
       <RootNavigator />
+      <FloatingNavBar />
       <GlobalVoiceWakeAgent />
     </ThemeProvider>
   );

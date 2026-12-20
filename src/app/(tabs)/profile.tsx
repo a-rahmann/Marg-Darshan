@@ -8,7 +8,7 @@ import { InfoCard } from '../../components/InfoCard';
 import { StatusBadge } from '../../components/StatusBadge';
 import { useAppTheme } from '../../theme/ThemeContext';
 import { useAppState } from '../../context/AppContext';
-import { en } from '../../i18n/en';
+import { getTranslations } from '../../i18n';
 import { triggerNavigationHaptic } from '../../services/navigation/haptics';
 import {
   AwsConnectivityStatus,
@@ -17,7 +17,8 @@ import {
 
 export default function ProfileScreen() {
   const theme = useAppTheme();
-  const { profile, syncStatus, syncNote, signOut } = useAppState();
+  const { profile, signOut } = useAppState();
+  const t = getTranslations(profile.personal.preferredLanguage);
   const [awsStatus, setAwsStatus] = useState<AwsConnectivityStatus | null>(null);
   const [checkingAws, setCheckingAws] = useState(false);
 
@@ -68,19 +69,6 @@ export default function ProfileScreen() {
         >
           Profile &amp; Settings
         </Text>
-      </View>
-
-      <View style={{ marginBottom: theme.spacing.md }}>
-        <StatusBadge
-          label={`Profile storage: ${syncStatus}${syncNote ? ` • ${syncNote}` : ''}`}
-          tone={
-            syncStatus === 'SYNCED'
-              ? 'success'
-              : syncStatus === 'SYNC_ERROR'
-                ? 'danger'
-                : 'info'
-          }
-        />
       </View>
 
       <InfoCard
@@ -154,26 +142,59 @@ export default function ProfileScreen() {
         label="Edit Profile & Preferences"
         onPress={() => router.push('/profile/edit')}
       />
+
+      <View style={{ flexDirection: 'row', gap: 8, marginTop: theme.spacing.sm }}>
+        <Pressable
+          onPress={() => void handleCheckAws()}
+          disabled={checkingAws}
+          style={{
+            flex: 1,
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 6,
+            paddingVertical: 11,
+            borderRadius: 12,
+            borderWidth: 1,
+            borderColor: theme.colors.border,
+            backgroundColor: theme.colors.surface,
+          }}
+        >
+          <Ionicons name="cloud-outline" size={16} color={theme.colors.primary} />
+          <Text style={{ color: theme.colors.textPrimary, fontSize: 12.5, fontWeight: '600' }}>
+            {checkingAws ? 'Checking...' : 'Test AWS'}
+          </Text>
+        </Pressable>
+
+        <Pressable
+          onPress={() =>
+            void triggerNavigationHaptic(
+              'DESTINATION_REACHED',
+              profile.interfacePrefs.vibrationEnabled
+            )
+          }
+          style={{
+            flex: 1,
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 6,
+            paddingVertical: 11,
+            borderRadius: 12,
+            borderWidth: 1,
+            borderColor: theme.colors.border,
+            backgroundColor: theme.colors.surface,
+          }}
+        >
+          <Ionicons name="phone-portrait-outline" size={16} color={theme.colors.primary} />
+          <Text style={{ color: theme.colors.textPrimary, fontSize: 12.5, fontWeight: '600' }}>
+            Test Vibration
+          </Text>
+        </Pressable>
+      </View>
+
       <View style={{ height: theme.spacing.sm }} />
-      <AccessibleButton
-        label="Test AWS Amplify Connectivity"
-        variant="secondary"
-        loading={checkingAws}
-        onPress={() => void handleCheckAws()}
-      />
-      <View style={{ height: theme.spacing.sm }} />
-      <AccessibleButton
-        label="Test Arrival Vibration"
-        variant="outline"
-        onPress={() =>
-          void triggerNavigationHaptic(
-            'DESTINATION_REACHED',
-            profile.interfacePrefs.vibrationEnabled
-          )
-        }
-      />
-      <View style={{ height: theme.spacing.sm }} />
-      <AccessibleButton label={en.auth.logout} variant="danger" onPress={signOut} />
+      <AccessibleButton label={t.auth.logout} variant="danger" onPress={signOut} />
     </ScreenContainer>
   );
 }
