@@ -5,6 +5,7 @@ import { StatusBar } from 'expo-status-bar';
 import { AppProvider, useAppState } from '../context/AppContext';
 import { ThemeProvider, useAppTheme } from '../theme/ThemeContext';
 import { configureAmplifyIfReady } from '../services/aws/amplifyConfig';
+import { GlobalVoiceWakeAgent } from '../components/GlobalVoiceWakeAgent';
 
 configureAmplifyIfReady();
 
@@ -92,6 +93,7 @@ function ThemedRoot() {
   return (
     <ThemeProvider interfacePrefs={profile.interfacePrefs}>
       <RootNavigator />
+      <GlobalVoiceWakeAgent />
     </ThemeProvider>
   );
 }

@@ -1,7 +1,22 @@
 import React, { useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, Switch, Text, View } from 'react-native';
 import * as Speech from 'expo-speech';
+import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
+import { useVoiceRecognition } from '../../services/voice/speechRecognitionService';
+import {
+  buildWakeAcknowledgement,
+  getWakeWordStatus,
+  isWakeWordOnly,
+  speakAssistantResponse,
+  stopAllVoiceOutput,
+  stripWakeWordPrefix,
+} from '../../services/voice/voicePipelineService';
+import {
+  AppActionContextBridge,
+  AppActionPayload,
+  executeAppAction,
+} from '../../services/assistant/appActionRegistry';
 import { ScreenContainer } from '../../components/ScreenContainer';
 import { AccessibleInput } from '../../components/AccessibleInput';
 import { AccessibleButton } from '../../components/AccessibleButton';
@@ -35,14 +50,30 @@ export default function AssistantScreen() {
     journeyDraft,
     navigationState,
     latestComputedRoutes,
+    lastSearchResults,
     reports,
     updateJourneyDraft,
     setLatestComputedRoutes,
+    setLastSearchResults,
     selectRouteForNavigation,
+    pauseNavigation,
+    resumeNavigation,
+    clearNavigationState,
+    addWaypoint,
+    removeWaypoint,
+    reorderWaypoints,
+    updateMobilityDraft,
+    updateInterfaceDraft,
+    saveProfileChanges,
+    addAccessibilityReport,
+    updateAccessibilityReport,
   } = useAppState();
 
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
+  const [speaking, setSpeaking] = useState(false);
+  const [twoWayVoice, setTwoWayVoice] = useState(true);
+  const wakeStatus = useMemo(() => getWakeWordStatus(), []);
   const [planningAction, setPlanningAction] = useState(false);
   const [errorText, setErrorText] = useState('');
   const [sourceBadge, setSourceBadge] = useState<{
@@ -71,21 +102,141 @@ export default function AssistantScreen() {
     },
   ]);
 
-  const speak = (text: string) => {
+  const twoWayVoiceRef = useRef(twoWayVoice);
+  React.useEffect(() => {
+    twoWayVoiceRef.current = twoWayVoice;
+  }, [twoWayVoice]);
+
+  const voice = useVoiceRecognition({
+    lang: getSpeechLocale(profile.personal.preferredLanguage),
+    continuous: true,
+    silentIfNotGranted: true,
+    onPartialResult: (transcript) => {
+      setInput(transcript);
+    },
+    onFinalResult: (transcript) => {
+      setErrorText('');
+      setInput('');
+      if (isWakeWordOnly(transcript)) {
+        const ack = buildWakeAcknowledgement(
+          profile.personal.gender,
+          profile.personal.preferredLanguage
+        );
+        const ackMsg: AssistantChatTurn = {
+          id: nextMessageId('a'),
+          sender: 'ASSISTANT',
+          text: ack,
+        };
+        setMessages((prev) => [...prev, ackMsg]);
+        speakAssistantResponse({
+          text: ack,
+          language: profile.personal.preferredLanguage,
+          speechSpeed: profile.interfacePrefs.speechSpeed,
+          onStart: () => setSpeaking(true),
+          onStopped: () => setSpeaking(false),
+          onDone: () => {
+            setSpeaking(false);
+            if (voice.available) {
+              void voice.startListening();
+            }
+          },
+        });
+        return;
+      }
+      const commandText = stripWakeWordPrefix(transcript) || transcript;
+      void handleSend(commandText);
+    },
+    onError: (msg) => {
+      setErrorText(msg);
+    },
+  });
+
+  React.useEffect(() => {
+    if (!twoWayVoice || !voice.available || voice.listening || speaking || sending) {
+      return;
+    }
+    const t = setTimeout(() => {
+      void voice.startListening();
+    }, 600);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [twoWayVoice, voice.available, voice.listening, speaking, sending]);
+
+  const speak = (text: string, autoContinueListening = false) => {
     if (!profile.interfacePrefs.voiceAssistantEnabled && !profile.interfacePrefs.voiceGuidance) {
       return;
     }
-    Speech.stop();
-    Speech.speak(text, {
-      language: getSpeechLocale(profile.personal.preferredLanguage),
-      rate: profile.interfacePrefs.speechSpeed,
+    speakAssistantResponse({
+      text,
+      language: profile.personal.preferredLanguage,
+      speechSpeed: profile.interfacePrefs.speechSpeed,
+      onStart: () => setSpeaking(true),
+      onStopped: () => setSpeaking(false),
+      onDone: () => {
+        setSpeaking(false);
+        if (autoContinueListening && twoWayVoiceRef.current && voice.available) {
+          void voice.startListening();
+        }
+      },
     });
   };
 
-  const handleSend = async (overrideText?: string) => {
-    const trimmed = (overrideText ?? input).trim();
-    if (!trimmed || sending) return;
+  const actionBridge: AppActionContextBridge = {
+    profile,
+    journeyDraft,
+    navigationState,
+    latestComputedRoutes,
+    lastSearchResults,
+    reports,
+    updateJourneyDraft,
+    setLatestComputedRoutes,
+    setLastSearchResults,
+    selectRouteForNavigation,
+    pauseNavigation,
+    resumeNavigation,
+    clearNavigationState,
+    addWaypoint,
+    removeWaypoint,
+    reorderWaypoints,
+    updateMobilityDraft,
+    updateInterfaceDraft,
+    saveProfileChanges,
+    addAccessibilityReport,
+    updateAccessibilityReport,
+  };
 
+  const handleSend = async (overrideText?: string) => {
+    const rawTrimmed = (overrideText ?? input).trim();
+    if (!rawTrimmed || sending) return;
+
+    if (isWakeWordOnly(rawTrimmed)) {
+      if (!overrideText) setInput('');
+      const ack = buildWakeAcknowledgement(
+        profile.personal.gender,
+        profile.personal.preferredLanguage
+      );
+      setMessages((prev) => [
+        ...prev,
+        { id: nextMessageId('u'), sender: 'USER', text: rawTrimmed },
+        { id: nextMessageId('a'), sender: 'ASSISTANT', text: ack },
+      ]);
+      speakAssistantResponse({
+        text: ack,
+        language: profile.personal.preferredLanguage,
+        speechSpeed: profile.interfacePrefs.speechSpeed,
+        onStart: () => setSpeaking(true),
+        onStopped: () => setSpeaking(false),
+        onDone: () => {
+          setSpeaking(false);
+          if (voice.available) {
+            void voice.startListening();
+          }
+        },
+      });
+      return;
+    }
+
+    const trimmed = stripWakeWordPrefix(rawTrimmed) || rawTrimmed;
     setErrorText('');
     setRoutePlanNotice(undefined);
     const userMsg: AssistantChatTurn = {
@@ -121,17 +272,41 @@ export default function AssistantScreen() {
       );
       setSourceNotice(outcome.notice);
 
-      if (
-        outcome.action.type === 'PLAN_ROUTE' ||
-        outcome.action.type === 'SEARCH_DESTINATION'
-      ) {
+      const actionChain: AppActionPayload[] = [
+        outcome.action as AppActionPayload,
+        ...((outcome.action.followUpActions ?? []) as AppActionPayload[]),
+      ];
+
+      if (outcome.action.type === 'CREATE_REPORT') {
         setPendingAction(outcome.action);
         setResolvedRoutes([]);
+        speak(outcome.reply, twoWayVoiceRef.current);
+      } else if (outcome.action.type !== 'NONE') {
+        setPendingAction(null);
+        const execSummaries: string[] = [];
+        for (const step of actionChain) {
+          const res = await executeAppAction(step, actionBridge);
+          if (res.rankedRoutes?.length) {
+            setResolvedRoutes(res.rankedRoutes);
+          }
+          if (res.summary) {
+            execSummaries.push(res.summary);
+          }
+        }
+        const finalReply =
+          execSummaries.length > 0 && outcome.source === 'OFFLINE_FALLBACK'
+            ? execSummaries.join(' ')
+            : outcome.reply;
+        if (finalReply !== outcome.reply) {
+          setMessages((prev) =>
+            prev.map((m) => (m.id === botMsg.id ? { ...m, text: finalReply } : m))
+          );
+        }
+        speak(finalReply, twoWayVoiceRef.current);
       } else {
         setPendingAction(null);
+        speak(outcome.reply, twoWayVoiceRef.current);
       }
-
-      speak(outcome.reply);
     } catch (err) {
       setErrorText(
         err instanceof Error ? err.message : 'Unable to reach assistant right now.'
@@ -538,6 +713,135 @@ export default function AssistantScreen() {
           />
         </View>
       ) : null}
+
+      <View
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          backgroundColor: theme.colors.surface,
+          borderColor: theme.colors.border,
+          borderWidth: 1,
+          borderRadius: theme.radii.md,
+          paddingHorizontal: 14,
+          paddingVertical: 10,
+          marginBottom: theme.spacing.sm,
+        }}
+      >
+        <View style={{ flex: 1, paddingRight: 10 }}>
+          <Text
+            style={{
+              color: theme.colors.textPrimary,
+              fontSize: theme.typography.body,
+              fontWeight: theme.typography.weightBold,
+            }}
+          >
+            2-Way Voice Conversation
+          </Text>
+          <Text
+            style={{
+              color: theme.colors.textSecondary,
+              fontSize: theme.typography.caption,
+            }}
+          >
+            Speak naturally and hear AI responses aloud
+          </Text>
+        </View>
+        <Switch
+          accessibilityLabel="Toggle two way voice conversation"
+          value={twoWayVoice}
+          onValueChange={(val) => {
+            setTwoWayVoice(val);
+            if (!val) {
+              voice.stopListening();
+              Speech.stop();
+            }
+          }}
+        />
+      </View>
+
+        <Text
+          style={{
+            color: theme.colors.textSecondary,
+            fontSize: 11.5,
+            marginBottom: 8,
+          }}
+        >
+          Wake word: {wakeStatus.note}
+        </Text>
+
+        <View
+          style={{
+            flexDirection: 'row',
+            gap: 8,
+            marginBottom: theme.spacing.sm,
+          }}
+        >
+          <Pressable
+            onPress={() => {
+              stopAllVoiceOutput();
+              setSpeaking(false);
+              if (voice.listening) {
+                voice.stopListening();
+              } else {
+                void voice.startListening();
+              }
+            }}
+            accessibilityRole="button"
+            accessibilityLabel={voice.listening ? 'Stop listening' : 'Speak to assistant'}
+            style={({ pressed }) => ({
+              flex: 1,
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: 10,
+              minHeight: 52,
+              borderRadius: theme.radii.md,
+              backgroundColor: voice.listening
+                ? theme.colors.danger
+                : theme.colors.accentSurface,
+              borderColor: voice.listening ? theme.colors.danger : theme.colors.primary,
+              borderWidth: 1.5,
+              opacity: pressed ? 0.85 : 1,
+            })}
+          >
+            <Ionicons
+              name={voice.listening ? 'stop-circle-outline' : 'mic'}
+              size={22}
+              color={voice.listening ? '#FFFFFF' : theme.colors.primary}
+            />
+            <Text
+              style={{
+                color: voice.listening ? '#FFFFFF' : theme.colors.primary,
+                fontSize: theme.typography.body,
+                fontWeight: theme.typography.weightBold,
+              }}
+            >
+              {voice.listening ? 'Listening... Tap to stop' : 'Tap to Speak'}
+            </Text>
+          </Pressable>
+
+          {speaking ? (
+            <Pressable
+              onPress={() => {
+                stopAllVoiceOutput();
+                setSpeaking(false);
+              }}
+              accessibilityRole="button"
+              accessibilityLabel="Stop speaking"
+              style={{
+                minHeight: 52,
+                paddingHorizontal: 14,
+                borderRadius: theme.radii.md,
+                backgroundColor: theme.colors.danger,
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              <Ionicons name="volume-mute" size={20} color="#FFFFFF" />
+            </Pressable>
+          ) : null}
+        </View>
 
       <AccessibleInput
         label="Ask Margdarshan Assistant"

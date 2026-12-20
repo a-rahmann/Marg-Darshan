@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Alert, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as Location from 'expo-location';
 import * as Speech from 'expo-speech';
@@ -16,7 +16,6 @@ import { useAppState } from '../../context/AppContext';
 import { triggerNavigationHaptic } from '../../services/navigation/haptics';
 import { inferGuidePose } from '../../services/navigation/guidePose';
 import { getMappingProvider } from '../../services/mapping/mappingProvider';
-import { shareLocation } from '../../services/mapping/shareLocation';
 import { getSpeechLocale } from '../../i18n';
 import { LatLng } from '../../types/domain';
 
@@ -91,6 +90,7 @@ export default function LiveNavigationScreen() {
       : undefined
   );
   const [gpsActive, setGpsActive] = useState(false);
+  const [userHeading, setUserHeading] = useState<number | undefined>(undefined);
   const [showPlanModal, setShowPlanModal] = useState(false);
   const [wrongTurnActive, setWrongTurnActive] = useState(false);
   const [rerouting, setRerouting] = useState(false);
@@ -101,15 +101,30 @@ export default function LiveNavigationScreen() {
 
     (async () => {
       try {
-        const perm = await Location.requestForegroundPermissionsAsync();
+        let perm = await Location.getForegroundPermissionsAsync();
+        if (perm.status !== 'granted') {
+          const allowed = await new Promise<boolean>((resolve) => {
+            Alert.alert(
+              'Allow Location Access',
+              'Margdarshan needs live GPS access to guide you turn-by-turn along your route.',
+              [
+                { text: 'Cancel', style: 'cancel', onPress: () => resolve(false) },
+                { text: 'Allow', onPress: () => resolve(true) },
+              ],
+              { cancelable: true, onDismiss: () => resolve(false) }
+            );
+          });
+          if (!allowed || !active) return;
+          perm = await Location.requestForegroundPermissionsAsync();
+        }
         if (perm.status !== 'granted' || !active) return;
 
         setGpsActive(true);
         sub = await Location.watchPositionAsync(
           {
-            accuracy: Location.Accuracy.High,
-            distanceInterval: 5,
-            timeInterval: 3000,
+            accuracy: Location.Accuracy.BestForNavigation,
+            distanceInterval: 3,
+            timeInterval: 1500,
           },
           (pos) => {
             if (!active) return;
@@ -118,6 +133,14 @@ export default function LiveNavigationScreen() {
               longitude: pos.coords.longitude,
             };
             setUserGps(livePos);
+            const speed = pos.coords.speed ?? 0;
+            if (
+              speed >= 1.2 &&
+              typeof pos.coords.heading === 'number' &&
+              pos.coords.heading >= 0
+            ) {
+              setUserHeading(pos.coords.heading);
+            }
           }
         );
       } catch {
@@ -191,6 +214,20 @@ export default function LiveNavigationScreen() {
     profile.personal.preferredLanguage,
   ]);
 
+  const isCustomOrigin =
+    Boolean(journeyDraft.originLabel) &&
+    journeyDraft.originLabel.toLowerCase() !== 'current location';
+
+  const livePolylinePoints = useMemo(() => {
+    const pts = route?.polylinePoints ?? [];
+    if (isCustomOrigin || !userGps || pts.length === 0) return pts;
+    const distToStart = distanceMeters(userGps, pts[0]);
+    if (distToStart > 25 && distToStart < 250) {
+      return [userGps, ...pts];
+    }
+    return pts;
+  }, [isCustomOrigin, route?.polylinePoints, userGps]);
+
   if (!route) {
     return (
       <ScreenContainer>
@@ -215,6 +252,8 @@ export default function LiveNavigationScreen() {
   const currentStep = route.steps[stepIndex] ?? route.steps[0];
   const remainingSteps = route.steps.slice(stepIndex);
   const remainingMeters = remainingSteps.reduce((acc, s) => acc + s.distanceMeters, 0);
+  const totalRouteMeters = route.steps.reduce((acc, s) => acc + s.distanceMeters, 0);
+  const coveredMeters = Math.max(0, totalRouteMeters - remainingMeters);
   const remainingMin = Math.max(
     1,
     Math.round(remainingSteps.reduce((acc, s) => acc + s.durationSeconds, 0) / 60)
@@ -318,14 +357,14 @@ export default function LiveNavigationScreen() {
       edges={['top', 'left', 'right', 'bottom']}
       style={[styles.root, { backgroundColor: theme.colors.background }]}
     >
-      {/* Top ~1/3: Turn-by-turn instruction & voice status */}
+      {/* Compact Google-Maps-style top maneuver banner */}
       <View
         style={[
           styles.topThird,
           {
             backgroundColor: theme.colors.primary,
             paddingHorizontal: theme.spacing.md,
-            paddingVertical: theme.spacing.sm,
+            paddingVertical: 10,
           },
         ]}
       >
@@ -341,50 +380,34 @@ export default function LiveNavigationScreen() {
             </View>
             <View style={{ flex: 1 }}>
               <Text
+                accessibilityLiveRegion="polite"
+                numberOfLines={2}
                 style={{
                   color: theme.colors.primaryText,
-                  fontSize: theme.typography.caption,
+                  fontSize: theme.typography.subheading,
                   fontWeight: theme.typography.weightBold,
+                  lineHeight: theme.typography.subheading * 1.2,
                 }}
               >
-                STEP {stepIndex + 1}/{route.steps.length} • {remainingMeters}m • ~{remainingMin} min
+                {currentStep.instruction}
               </Text>
               <Text
+                numberOfLines={1}
                 style={{
                   color: theme.colors.primaryText,
-                  fontSize: theme.typography.caption - 1,
-                  opacity: 0.9,
+                  fontSize: 12,
+                  marginTop: 2,
+                  opacity: 0.92,
                 }}
               >
-                {gpsActive ? 'Live GPS active' : 'GPS standby'} • {route.arrivalText}
+                {coveredMeters}m covered • {remainingMeters}m left • ~{remainingMin} min ({route.arrivalText})
               </Text>
             </View>
           </View>
 
           <View style={styles.topBarRight}>
-            {route.isDevelopmentFallback ? (
-              <StatusBadge label="Sample" tone="warning" />
-            ) : null}
-            {destinationCoord ? (
-              <Pressable
-                onPress={() =>
-                  void shareLocation({
-                    label: journeyDraft.destination?.label || journeyDraft.destinationQuery || 'Destination',
-                    address: journeyDraft.destination?.address || '',
-                    latitude: destinationCoord.latitude,
-                    longitude: destinationCoord.longitude,
-                  })
-                }
-                accessibilityRole="button"
-                accessibilityLabel="Share destination location"
-                style={styles.voiceIconBtn}
-              >
-                <Ionicons
-                  name="share-social-outline"
-                  size={20}
-                  color={theme.colors.primaryText}
-                />
-              </Pressable>
+            {gpsActive ? (
+              <StatusBadge label="Live" tone="success" />
             ) : null}
             <Pressable
               onPress={() => announceStep(currentStep.instruction)}
@@ -394,54 +417,42 @@ export default function LiveNavigationScreen() {
             >
               <Ionicons
                 name="volume-high-outline"
-                size={22}
+                size={20}
                 color={theme.colors.primaryText}
               />
             </Pressable>
           </View>
         </View>
-
-        <View style={styles.instructionWrap}>
+        {currentStep.stopName ? (
           <Text
-            accessibilityLiveRegion="polite"
-            numberOfLines={3}
+            numberOfLines={1}
             style={{
               color: theme.colors.primaryText,
-              fontSize: theme.typography.heading,
-              fontWeight: theme.typography.weightBold,
-              lineHeight: theme.typography.heading * 1.25,
+              fontSize: 11.5,
+              marginTop: 4,
+              opacity: 0.95,
             }}
           >
-            {currentStep.instruction}
+            Approaching stop: {currentStep.stopName}
           </Text>
-          {currentStep.stopName ? (
-            <Text
-              numberOfLines={1}
-              style={{
-                color: theme.colors.primaryText,
-                fontSize: theme.typography.caption,
-                marginTop: 4,
-                opacity: 0.95,
-              }}
-            >
-              Approaching stop: {currentStep.stopName}
-            </Text>
-          ) : null}
-        </View>
+        ) : null}
       </View>
 
-      {/* Remaining ~2/3: Interactive Amazon Location Map + compact floating controls */}
+      {/* Remaining screen: Interactive Live Map + compact floating controls */}
       <View style={styles.mapTwoThirds}>
         <RouteMapView
           fillParent
           followUser
+          hideOriginPin
           showsUserLocation
           showRecenterButton
           showLayersButton
+          forceFootpathsOverlay={journeyDraft.transportMode === 'WALK'}
           userLocation={userGps}
+          userHeading={userHeading}
           origin={originCoord}
           destination={destinationCoord}
-          polylinePoints={route.polylinePoints}
+          polylinePoints={livePolylinePoints}
         />
 
         <View pointerEvents="box-none" style={styles.guideOverlay}>
@@ -563,8 +574,9 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   topThird: {
-    flex: 1,
-    justifyContent: 'space-between',
+    borderBottomLeftRadius: 16,
+    borderBottomRightRadius: 16,
+    elevation: 6,
   },
   topBarRow: {
     flexDirection: 'row',
@@ -604,7 +616,7 @@ const styles = StyleSheet.create({
     paddingTop: 6,
   },
   mapTwoThirds: {
-    flex: 2,
+    flex: 1,
     position: 'relative',
   },
   guideOverlay: {

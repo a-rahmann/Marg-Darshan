@@ -93,7 +93,7 @@ export function MapLayersSheet({ visible, onClose }: MapLayersSheetProps) {
             },
           ]}
         >
-          <SafeAreaView edges={['bottom']}>
+          <SafeAreaView edges={['bottom']} style={{ flexShrink: 1 }}>
             <View style={styles.handleWrap}>
               <View style={[styles.handle, { backgroundColor: theme.colors.border }]} />
             </View>
@@ -119,7 +119,8 @@ export function MapLayersSheet({ visible, onClose }: MapLayersSheetProps) {
             </View>
 
             <ScrollView
-              showsVerticalScrollIndicator={false}
+              showsVerticalScrollIndicator={true}
+              style={{ flexShrink: 1 }}
               contentContainerStyle={styles.body}
             >
               <Text
@@ -350,10 +351,10 @@ export function MapLayersSheet({ visible, onClose }: MapLayersSheetProps) {
                   <View
                     style={[
                       styles.detailIcon,
-                      { backgroundColor: '#E0F2FE' },
+                      { backgroundColor: '#CCFBF1' },
                     ]}
                   >
-                    <Ionicons name="bus-outline" size={18} color="#0284C7" />
+                    <Ionicons name="walk-outline" size={18} color="#0D9488" />
                   </View>
                   <View style={{ flex: 1 }}>
                     <Text
@@ -363,7 +364,7 @@ export function MapLayersSheet({ visible, onClose }: MapLayersSheetProps) {
                         fontWeight: '600',
                       }}
                     >
-                      Public Transit Stops
+                      Footpaths, Stairs & Slopes
                     </Text>
                     <Text
                       style={{
@@ -371,14 +372,14 @@ export function MapLayersSheet({ visible, onClose }: MapLayersSheetProps) {
                         fontSize: 12,
                       }}
                     >
-                      Show nearby bus stops, metro & railway stations
+                      Highlight pedestrian paths, steps & steep inclines
                     </Text>
                   </View>
                   <Switch
-                    accessibilityLabel="Show public transit stops on map"
-                    value={mapDetails.showTransitStops}
+                    accessibilityLabel="Show footpaths, stairs and slopes on map"
+                    value={Boolean(mapDetails.showFootpaths)}
                     onValueChange={(val) =>
-                      void updateMapDetails({ showTransitStops: val })
+                      void updateMapDetails({ showFootpaths: val })
                     }
                   />
                 </View>

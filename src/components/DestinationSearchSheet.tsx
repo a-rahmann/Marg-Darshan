@@ -26,10 +26,13 @@ import {
 } from '../services/mapping/mappingProvider';
 import { shareLocation } from '../services/mapping/shareLocation';
 import { triggerNavigationHaptic } from '../services/navigation/haptics';
+import { useVoiceRecognition } from '../services/voice/speechRecognitionService';
+import { getSpeechLocale } from '../i18n';
 
 interface DestinationSearchSheetProps {
   visible: boolean;
   initialQuery?: string;
+  autoStartVoice?: boolean;
   onClose: () => void;
   onSelectPlace: (place: PlaceCandidate) => void;
 }
@@ -68,6 +71,7 @@ export function DestinationSearchSheet(props: DestinationSearchSheetProps) {
 
 function DestinationSearchSheetContent({
   initialQuery = '',
+  autoStartVoice = false,
   onClose,
   onSelectPlace,
 }: DestinationSearchSheetProps) {
@@ -89,16 +93,46 @@ function DestinationSearchSheetContent({
   const [backdropAnim] = useState(() => new Animated.Value(0));
   const inputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
   const searchReqIdRef = useRef(0);
+  const searchAbortRef = useRef<AbortController | null>(null);
   const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [voiceError, setVoiceError] = useState<string | undefined>();
+
+  const voice = useVoiceRecognition({
+    lang: getSpeechLocale(profile.personal.preferredLanguage),
+    onPartialResult: (transcript) => {
+      setQuery(transcript);
+    },
+    onFinalResult: (transcript) => {
+      setVoiceError(undefined);
+      setQuery(transcript);
+      void runSearch(transcript, true);
+    },
+    onError: (msg) => {
+      setVoiceError(msg);
+    },
+  });
+
+  useEffect(() => {
+    if (autoStartVoice) {
+      const t = setTimeout(() => {
+        void voice.startListening();
+      }, 280);
+      return () => clearTimeout(t);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoStartVoice]);
 
   const runSearch = async (text: string, immediate = false) => {
     if (debounceTimerRef.current) {
       clearTimeout(debounceTimerRef.current);
       debounceTimerRef.current = null;
     }
+    searchAbortRef.current?.abort();
 
     const execute = async () => {
       const reqId = ++searchReqIdRef.current;
+      const controller = new AbortController();
+      searchAbortRef.current = controller;
       setSearching(true);
       try {
         const provider = getMappingProvider();
@@ -112,15 +146,15 @@ function DestinationSearchSheetContent({
             3500
           );
           if (res.places.length === 0) {
-            res = await provider.searchPlaces(text);
+            res = await provider.searchPlaces(text, controller.signal);
           }
         } else {
           res =
             text.trim().length > 0 && !immediate
-              ? await provider.suggestPlaces(text)
-              : await provider.searchPlaces(text);
+              ? await provider.suggestPlaces(text, controller.signal)
+              : await provider.searchPlaces(text, controller.signal);
         }
-        if (reqId !== searchReqIdRef.current) return;
+        if (reqId !== searchReqIdRef.current || controller.signal.aborted) return;
         setResults(res.places);
         setNotice(res.notice);
       } finally {
@@ -138,7 +172,7 @@ function DestinationSearchSheetContent({
     setSearching(true);
     debounceTimerRef.current = setTimeout(() => {
       void execute();
-    }, 250);
+    }, 140);
   };
 
   useEffect(() => {
@@ -187,6 +221,7 @@ function DestinationSearchSheetContent({
 
     return () => {
       active = false;
+      searchAbortRef.current?.abort();
       if (debounceTimerRef.current) {
         clearTimeout(debounceTimerRef.current);
       }
@@ -440,13 +475,55 @@ function DestinationSearchSheetContent({
                       />
                     </Pressable>
                   ) : null}
+                  <Pressable
+                    onPress={() => {
+                      setVoiceError(undefined);
+                      if (voice.listening) {
+                        voice.stopListening();
+                      } else {
+                        void voice.startListening();
+                      }
+                    }}
+                    accessibilityRole="button"
+                    accessibilityLabel={
+                      voice.listening ? 'Stop voice search' : 'Search by voice'
+                    }
+                    style={{
+                      padding: 4,
+                      borderRadius: 14,
+                      backgroundColor: voice.listening
+                        ? theme.colors.danger
+                        : theme.colors.accentSurface,
+                    }}
+                  >
+                    <Ionicons
+                      name={voice.listening ? 'mic' : 'mic-outline'}
+                      size={16}
+                      color={voice.listening ? '#FFFFFF' : theme.colors.primary}
+                    />
+                  </Pressable>
                 </View>
               </View>
+
+              {voice.listening || voiceError ? (
+                <Text
+                  style={{
+                    paddingHorizontal: 18,
+                    paddingBottom: 6,
+                    fontSize: 12,
+                    fontWeight: '600',
+                    color: voice.listening ? theme.colors.primary : theme.colors.danger,
+                  }}
+                >
+                  {voice.listening ? 'Listening... speak your destination' : voiceError}
+                </Text>
+              ) : null}
 
               {/* Quick shortcuts */}
               <ScrollView
                 horizontal
                 showsHorizontalScrollIndicator={false}
+                style={styles.shortcutScroll}
                 contentContainerStyle={styles.shortcutRow}
                 keyboardShouldPersistTaps="handled"
               >
@@ -706,10 +783,15 @@ const styles = StyleSheet.create({
     flex: 1,
     paddingVertical: 8,
   },
+  shortcutScroll: {
+    flexGrow: 0,
+    flexShrink: 0,
+  },
   shortcutRow: {
     paddingHorizontal: 14,
     paddingBottom: 8,
     gap: 6,
+    alignItems: 'center',
   },
   shortcutChip: {
     flexDirection: 'row',

@@ -89,6 +89,7 @@ export interface JourneyDraft {
   originLng?: number;
   destination?: PlaceCandidate;
   destinationQuery: string;
+  waypoints?: PlaceCandidate[];
   transportMode: TransportMode;
   rankingMode: RankingMode;
   overrides: TemporaryJourneyOverrides;
@@ -106,6 +107,7 @@ interface AppContextValue {
   syncNote?: string;
   recentDestinations: PlaceCandidate[];
   favoritePlaces: PlaceCandidate[];
+  lastSearchResults: PlaceCandidate[];
   reports: AccessibilityReportRecord[];
   mapType: MapTypeOption;
   mapDetails: MapDetailsConfig;
@@ -144,8 +146,15 @@ interface AppContextValue {
   updateMapType: (mapType: MapTypeOption) => Promise<void>;
   updateMapDetails: (patch: Partial<MapDetailsConfig>) => Promise<void>;
   updateNavigationState: (next: ActiveNavigationState) => void;
+  pauseNavigation: () => void;
+  resumeNavigation: () => void;
   clearNavigationState: () => void;
+  setLastSpokenInstruction: (instruction: string) => void;
+  addWaypoint: (stop: PlaceCandidate) => void;
+  removeWaypoint: (stopIdOrIndex: string | number) => void;
+  reorderWaypoints: (fromIndex: number, toIndex: number) => void;
   setLatestComputedRoutes: (routes: RouteOption[]) => void;
+  setLastSearchResults: (places: PlaceCandidate[]) => void;
   selectRouteForNavigation: (route: RouteOption) => Promise<void>;
   addAccessibilityReport: (
     report: Omit<
@@ -153,6 +162,10 @@ interface AppContextValue {
       'id' | 'reporterId' | 'createdAt' | 'expiresAt' | 'verificationStatus'
     >
   ) => Promise<void>;
+  updateAccessibilityReport: (
+    reportId: string,
+    patch: Partial<Pick<AccessibilityReportRecord, 'description' | 'issueCategory' | 'verificationStatus'>>
+  ) => Promise<boolean>;
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
@@ -173,20 +186,7 @@ const INITIAL_NAVIGATION_STATE: ActiveNavigationState = {
   remainingMinutes: 0,
 };
 
-const SEEDED_COMMUNITY_REPORTS: AccessibilityReportRecord[] = [
-  {
-    id: 'seed-rep-1',
-    reporterId: 'community-verified-1',
-    latitude: 17.4344,
-    longitude: 78.5013,
-    locationLabel: 'Secunderabad Station East Ramp',
-    issueCategory: 'UNAVAILABLE_RAMP',
-    description: 'Temporary maintenance barrier near east entrance; west lift remains open.',
-    verificationStatus: 'CONFIRMED',
-    createdAt: new Date(Date.now() - 3600 * 1000 * 4).toISOString(),
-    expiresAt: new Date(Date.now() + 3600 * 1000 * 48).toISOString(),
-  },
-];
+const SEEDED_COMMUNITY_REPORTS: AccessibilityReportRecord[] = [];
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const authMode = hasLiveAmplifyOutputs() ? 'COGNITO' : 'DEVELOPMENT_LOCAL';
@@ -199,6 +199,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [syncNote, setSyncNote] = useState<string | undefined>();
   const [recentDestinations, setRecentDestinations] = useState<PlaceCandidate[]>([]);
   const [favoritePlaces, setFavoritePlaces] = useState<PlaceCandidate[]>([]);
+  const [lastSearchResults, setLastSearchResults] = useState<PlaceCandidate[]>([]);
   const [reports, setReports] = useState<AccessibilityReportRecord[]>(SEEDED_COMMUNITY_REPORTS);
   const [mapType, setMapType] = useState<MapTypeOption>('Standard');
   const [mapDetails, setMapDetails] = useState<MapDetailsConfig>(DEFAULT_MAP_DETAILS);
@@ -488,8 +489,70 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setNavigationState(next);
   };
 
+  const pauseNavigation = () => {
+    setNavigationState((prev) =>
+      prev.isNavigating ? { ...prev, isPaused: true } : prev
+    );
+  };
+
+  const resumeNavigation = () => {
+    setNavigationState((prev) =>
+      prev.isNavigating ? { ...prev, isPaused: false } : prev
+    );
+  };
+
   const clearNavigationState = () => {
     setNavigationState(INITIAL_NAVIGATION_STATE);
+  };
+
+  const setLastSpokenInstruction = (instruction: string) => {
+    setNavigationState((prev) => ({
+      ...prev,
+      lastSpokenInstruction: instruction,
+    }));
+  };
+
+  const addWaypoint = (stop: PlaceCandidate) => {
+    setJourneyDraft((prev) => ({
+      ...prev,
+      waypoints: [...(prev.waypoints ?? []), stop],
+    }));
+  };
+
+  const removeWaypoint = (stopIdOrIndex: string | number) => {
+    setJourneyDraft((prev) => {
+      const list = [...(prev.waypoints ?? [])];
+      if (typeof stopIdOrIndex === 'number') {
+        if (stopIdOrIndex >= 0 && stopIdOrIndex < list.length) {
+          list.splice(stopIdOrIndex, 1);
+        }
+      } else {
+        const filtered = list.filter(
+          (w) =>
+            w.id !== stopIdOrIndex &&
+            w.label.toLowerCase() !== stopIdOrIndex.toLowerCase()
+        );
+        return { ...prev, waypoints: filtered };
+      }
+      return { ...prev, waypoints: list };
+    });
+  };
+
+  const reorderWaypoints = (fromIndex: number, toIndex: number) => {
+    setJourneyDraft((prev) => {
+      const list = [...(prev.waypoints ?? [])];
+      if (
+        fromIndex < 0 ||
+        fromIndex >= list.length ||
+        toIndex < 0 ||
+        toIndex >= list.length
+      ) {
+        return prev;
+      }
+      const [item] = list.splice(fromIndex, 1);
+      list.splice(toIndex, 0, item);
+      return { ...prev, waypoints: list };
+    });
   };
 
   const selectRouteForNavigation = async (route: RouteOption) => {
@@ -529,6 +592,23 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     await saveLocalReports(next);
   };
 
+  const updateAccessibilityReport = async (
+    reportId: string,
+    patch: Partial<Pick<AccessibilityReportRecord, 'description' | 'issueCategory' | 'verificationStatus'>>
+  ): Promise<boolean> => {
+    const ownerId = session?.userId ?? 'local-user';
+    const target = reports.find((r) => r.id === reportId);
+    if (!target || target.reporterId !== ownerId) {
+      return false;
+    }
+    const next = reports.map((r) =>
+      r.id === reportId ? { ...r, ...patch } : r
+    );
+    setReports(next);
+    await saveLocalReports(next);
+    return true;
+  };
+
   return (
     <AppContext.Provider
       value={{
@@ -540,6 +620,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         syncNote,
         recentDestinations,
         favoritePlaces,
+        lastSearchResults,
         reports,
         mapType,
         mapDetails,
@@ -567,10 +648,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         updateMapType,
         updateMapDetails,
         updateNavigationState,
+        pauseNavigation,
+        resumeNavigation,
         clearNavigationState,
+        setLastSpokenInstruction,
+        addWaypoint,
+        removeWaypoint,
+        reorderWaypoints,
         setLatestComputedRoutes,
+        setLastSearchResults,
         selectRouteForNavigation,
         addAccessibilityReport,
+        updateAccessibilityReport,
       }}
     >
       {children}

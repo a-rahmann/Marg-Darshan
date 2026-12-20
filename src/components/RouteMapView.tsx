@@ -15,17 +15,22 @@ import type {
 import { LatLng, MapTypeOption, PlaceCandidate } from '../types/domain';
 import { useAppTheme } from '../theme/ThemeContext';
 import { useAppState } from '../context/AppContext';
+import { getCurrentCoordinatesOnDevice } from '../services/mapping/mappingProvider';
 import {
-  fetchNearbyTransitStops,
-  getCurrentCoordinatesOnDevice,
-} from '../services/mapping/mappingProvider';
+  fetchTransitAndFootpathOverlay,
+  TransitAndFootpathOverlay,
+} from '../services/mapping/transitOverlayService';
 import { MapLayersSheet } from './MapLayersSheet';
 
 interface RouteMapViewProps {
   origin?: LatLng;
   destination?: LatLng;
   userLocation?: LatLng;
+  userHeading?: number;
   polylinePoints?: LatLng[];
+  alternativePolylines?: { id: string; points: LatLng[]; durationMinutes?: number }[];
+  forceFootpathsOverlay?: boolean;
+  hideOriginPin?: boolean;
   height?: number;
   fillParent?: boolean;
   followUser?: boolean;
@@ -33,6 +38,8 @@ interface RouteMapViewProps {
   showRecenterButton?: boolean;
   showLayersButton?: boolean;
   recenterNonce?: number;
+  northResetNonce?: number;
+  onBearingChange?: (bearing: number) => void;
   onSelectCoordinate?: (coord: LatLng) => void;
   onSelectPlace?: (place: PlaceCandidate) => void;
 }
@@ -81,7 +88,11 @@ export function RouteMapView({
   origin,
   destination,
   userLocation,
+  userHeading,
   polylinePoints,
+  alternativePolylines,
+  forceFootpathsOverlay = false,
+  hideOriginPin = false,
   height = 240,
   fillParent = false,
   followUser = false,
@@ -89,6 +100,8 @@ export function RouteMapView({
   showRecenterButton = true,
   showLayersButton = false,
   recenterNonce = 0,
+  northResetNonce = 0,
+  onBearingChange,
   onSelectCoordinate,
   onSelectPlace,
 }: RouteMapViewProps) {
@@ -97,9 +110,11 @@ export function RouteMapView({
   const mapRef = useRef<MapRef | null>(null);
   const cameraRef = useRef<CameraRef | null>(null);
   const [layersOpen, setLayersOpen] = useState(false);
-  const [transitStops, setTransitStops] = useState<PlaceCandidate[]>([]);
-  const lastTransitAnchorRef = useRef<LatLng | null>(null);
-  const hasTransitStopsRef = useRef(false);
+  const [mapBearing, setMapBearing] = useState(0);
+  const isFollowingRef = useRef(followUser);
+  const hasCenteredNavRef = useRef(false);
+  const [viewportCenter, setViewportCenter] = useState<LatLng | null>(null);
+  const [overlay, setOverlay] = useState<TransitAndFootpathOverlay | null>(null);
 
   const awsRegion = process.env.EXPO_PUBLIC_AWS_REGION || 'ap-south-1';
   const locationApiKey =
@@ -109,35 +124,32 @@ export function RouteMapView({
 
   const anchor =
     userLocation ?? destination ?? origin ?? polylinePoints?.[0] ?? DEFAULT_CENTER;
-  const anchorLat = anchor.latitude;
-  const anchorLng = anchor.longitude;
+  const overlayAnchor = viewportCenter ?? anchor;
+
+  const includeTransitOverlay = mapDetails.showTransitStops;
+  const includeFootpathsOverlay = Boolean(mapDetails.showFootpaths) || forceFootpathsOverlay;
 
   useEffect(() => {
-    if (!mapDetails.showTransitStops) {
-      return;
-    }
-    const prev = lastTransitAnchorRef.current;
-    if (
-      prev &&
-      Math.abs(prev.latitude - anchorLat) < 0.004 &&
-      Math.abs(prev.longitude - anchorLng) < 0.004 &&
-      hasTransitStopsRef.current
-    ) {
+    if (!includeTransitOverlay && !includeFootpathsOverlay) {
       return;
     }
     let active = true;
-    const coord = { latitude: anchorLat, longitude: anchorLng };
-    lastTransitAnchorRef.current = coord;
-    void fetchNearbyTransitStops(coord, 'ALL', 2500).then((res) => {
-      if (active) {
-        hasTransitStopsRef.current = res.places.length > 0;
-        setTransitStops(res.places);
+    void fetchTransitAndFootpathOverlay(
+      { latitude: overlayAnchor.latitude, longitude: overlayAnchor.longitude },
+      {
+        includeTransit: includeTransitOverlay,
+        includeFootpaths: includeFootpathsOverlay,
       }
+    ).then((res) => {
+      if (active) setOverlay(res);
     });
     return () => {
       active = false;
     };
-  }, [anchorLat, anchorLng, mapDetails.showTransitStops]);
+  }, [overlayAnchor.latitude, overlayAnchor.longitude, includeTransitOverlay, includeFootpathsOverlay]);
+
+  const activeOverlay =
+    includeTransitOverlay || includeFootpathsOverlay ? overlay : null;
 
   const mapStyleUrl = useMemo(
     () => buildAwsMapStyleUrl(awsRegion, locationApiKey, mapType, theme.highContrast),
@@ -182,7 +194,7 @@ export function RouteMapView({
       geometry: { type: 'Point'; coordinates: [number, number] };
     }[] = [];
 
-    if (origin) {
+    if (origin && !hideOriginPin) {
       features.push({
         type: 'Feature',
         properties: { kind: 'Start', color: theme.colors.primary },
@@ -206,7 +218,7 @@ export function RouteMapView({
       type: 'FeatureCollection' as const,
       features,
     };
-  }, [destination, origin, theme.colors.danger, theme.colors.primary]);
+  }, [destination, hideOriginPin, origin, theme.colors.danger, theme.colors.primary]);
 
   const detailsGeoJson = useMemo(() => {
     const features: {
@@ -258,25 +270,6 @@ export function RouteMapView({
       }
     }
 
-    if (mapDetails.showTransitStops) {
-      for (const stop of transitStops) {
-        const cat = stop.category?.toLowerCase() ?? '';
-        const color = cat.includes('metro')
-          ? '#0F766E'
-          : cat.includes('rail')
-            ? '#4338CA'
-            : '#0284C7';
-        features.push({
-          type: 'Feature',
-          properties: { color, radius: 6.5 },
-          geometry: {
-            type: 'Point',
-            coordinates: [stop.longitude, stop.latitude],
-          },
-        });
-      }
-    }
-
     return {
       type: 'FeatureCollection' as const,
       features,
@@ -285,10 +278,8 @@ export function RouteMapView({
     favoritePlaces,
     mapDetails.showAccessibilityReports,
     mapDetails.showSavedPlaces,
-    mapDetails.showTransitStops,
     profile.personal.homeAddress,
     reports,
-    transitStops,
   ]);
 
   const fitRouteCoordinates = () => {
@@ -329,12 +320,16 @@ export function RouteMapView({
   useEffect(() => {
     if (!mapLibre || !mapStyleUrl) return;
     if (followUser && userLocation && cameraRef.current) {
-      cameraRef.current.easeTo({
-        center: [userLocation.longitude, userLocation.latitude],
-        zoom: 16.5,
-        pitch: activePitch,
-        duration: 450,
-      });
+      if (!hasCenteredNavRef.current) {
+        hasCenteredNavRef.current = true;
+        cameraRef.current.easeTo({
+          center: [userLocation.longitude, userLocation.latitude],
+          zoom: 16.5,
+          bearing: typeof userHeading === 'number' ? userHeading : undefined,
+          pitch: mapDetails.enable3DPitch ? 45 : 30,
+          duration: 450,
+        });
+      }
       return;
     }
     fitRouteCoordinates();
@@ -349,22 +344,30 @@ export function RouteMapView({
     polylinePoints?.length,
   ]);
 
-  // Smoothly follow GPS updates only while followUser is explicitly enabled
+  // Smoothly follow GPS & heading updates only while isFollowingRef is active (preserving user zoom)
   useEffect(() => {
-    if (!mapLibre || !mapStyleUrl || !followUser || !userLocation || !cameraRef.current) {
+    if (
+      !mapLibre ||
+      !mapStyleUrl ||
+      !followUser ||
+      !isFollowingRef.current ||
+      !userLocation ||
+      !cameraRef.current
+    ) {
       return;
     }
     cameraRef.current.easeTo({
       center: [userLocation.longitude, userLocation.latitude],
-      zoom: 16.5,
-      pitch: activePitch,
+      bearing: typeof userHeading === 'number' ? userHeading : undefined,
+      pitch: mapDetails.enable3DPitch ? 45 : 30,
       duration: 450,
     });
   }, [
-    activePitch,
     followUser,
+    mapDetails.enable3DPitch,
     mapLibre,
     mapStyleUrl,
+    userHeading,
     userLocation,
   ]);
 
@@ -398,11 +401,15 @@ export function RouteMapView({
   }, [activePitch, mapLibre, mapStyleUrl]);
 
   const handleRecenter = async () => {
+    if (followUser) {
+      isFollowingRef.current = true;
+    }
     const target = userLocation ?? (await getCurrentCoordinatesOnDevice(true));
     if (target && cameraRef.current) {
       cameraRef.current.easeTo({
         center: [target.longitude, target.latitude],
         zoom: 16.5,
+        bearing: typeof userHeading === 'number' ? userHeading : 0,
         pitch: activePitch,
         duration: 450,
       });
@@ -417,6 +424,38 @@ export function RouteMapView({
     void handleRecenter();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [recenterNonce]);
+
+  const handleResetNorth = async () => {
+    if (!cameraRef.current) return;
+    try {
+      const currentCenter = await mapRef.current?.getCenter();
+      cameraRef.current.easeTo({
+        center: currentCenter ?? [anchor.longitude, anchor.latitude],
+        bearing: 0,
+        pitch: 0,
+        duration: 350,
+      });
+      setMapBearing(0);
+      onBearingChange?.(0);
+    } catch {
+      cameraRef.current.easeTo({
+        center: [anchor.longitude, anchor.latitude],
+        bearing: 0,
+        duration: 350,
+      });
+    }
+  };
+
+  useEffect(() => {
+    if (northResetNonce <= 0 || !mapLibre || !mapStyleUrl || !cameraRef.current) return;
+    cameraRef.current.easeTo({
+      center: [anchor.longitude, anchor.latitude],
+      bearing: 0,
+      pitch: 0,
+      duration: 350,
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [northResetNonce]);
 
   if (!mapLibre || !mapStyleUrl) {
     const activePos = userLocation ?? origin;
@@ -515,23 +554,128 @@ export function RouteMapView({
         ref={mapRef}
         style={StyleSheet.absoluteFill}
         mapStyle={mapStyleUrl}
-        compass={showRecenterButton}
+        compass={false}
         onDidFinishLoadingStyle={fitRouteCoordinates}
-        onPress={(e) => {
-          const coords = e.nativeEvent?.lngLat;
+        onRegionWillChange={(e) => {
+          const ev = e?.nativeEvent as { isUserInteraction?: boolean } | undefined;
+          if (ev?.isUserInteraction && followUser) {
+            isFollowingRef.current = false;
+          }
+        }}
+        onRegionDidChange={async (e) => {
+          const ev = e?.nativeEvent as { bearing?: number; heading?: number } | undefined;
+          const b = ev?.bearing ?? ev?.heading;
+          if (typeof b === 'number' && Number.isFinite(b)) {
+            setMapBearing(b);
+            onBearingChange?.(b);
+          }
+          try {
+            const center = await mapRef.current?.getCenter();
+            if (Array.isArray(center) && center.length >= 2) {
+              setViewportCenter({ latitude: center[1], longitude: center[0] });
+            }
+          } catch {
+            // ignore
+          }
+        }}
+        onPress={async (e) => {
+          const native = e.nativeEvent as {
+            lngLat?: [number, number];
+            point?: [number, number];
+            screenPointX?: number;
+            screenPointY?: number;
+          };
+          const coords = native?.lngLat;
           if (!Array.isArray(coords) || coords.length < 2) return;
           const [longitude, latitude] = coords;
-          if (onSelectPlace && mapDetails.showTransitStops && transitStops.length > 0) {
-            const tapped = transitStops.find(
-              (s) =>
-                Math.abs(s.latitude - latitude) < 0.00045 &&
-                Math.abs(s.longitude - longitude) < 0.00045
-            );
-            if (tapped) {
-              onSelectPlace(tapped);
+
+          if (onSelectPlace && activeOverlay?.stops?.features?.length) {
+            const tappedStop = activeOverlay.stops.features.find((s) => {
+              const [sLng, sLat] = s.geometry.coordinates;
+              return (
+                Math.abs(sLat - latitude) < 0.00045 &&
+                Math.abs(sLng - longitude) < 0.00045
+              );
+            });
+            if (tappedStop) {
+              const [sLng, sLat] = tappedStop.geometry.coordinates;
+              onSelectPlace({
+                id: `osm-stop-${sLat.toFixed(5)}-${sLng.toFixed(5)}`,
+                label: tappedStop.properties.name,
+                address: `${tappedStop.properties.kind} Station/Stop`,
+                latitude: sLat,
+                longitude: sLng,
+                category:
+                  tappedStop.properties.kind === 'METRO'
+                    ? 'Metro Station'
+                    : tappedStop.properties.kind === 'RAIL'
+                      ? 'Railway Station'
+                      : 'Bus Stop',
+              });
               return;
             }
           }
+
+          const tapPoint: [number, number] | null = Array.isArray(native?.point)
+            ? native.point
+            : typeof native?.screenPointX === 'number' &&
+                typeof native?.screenPointY === 'number'
+              ? [native.screenPointX, native.screenPointY]
+              : null;
+
+          if (onSelectPlace && tapPoint && mapRef.current) {
+            try {
+              const rendered = await mapRef.current.queryRenderedFeatures(
+                tapPoint
+              );
+              const features = Array.isArray(rendered)
+                ? rendered
+                : (rendered as { features?: { geometry?: { type?: string; coordinates?: unknown }; properties?: Record<string, unknown> }[] } | undefined)?.features ?? [];
+              const namedFeatures = features.filter((f) => {
+                const props = f?.properties as Record<string, unknown> | undefined;
+                const name =
+                  (typeof props?.name === 'string' && props.name) ||
+                  (typeof props?.['name:en'] === 'string' && props['name:en']) ||
+                  (typeof props?.title === 'string' && props.title);
+                return Boolean(name && name.trim().length > 1);
+              });
+              const namedFeature =
+                namedFeatures.find((f) => f?.geometry?.type === 'Point') ??
+                namedFeatures[0];
+              if (namedFeature) {
+                const props = namedFeature.properties as Record<string, unknown>;
+                const label = String(
+                  props.name || props['name:en'] || props.title
+                ).trim();
+                const cat =
+                  typeof props.class === 'string'
+                    ? props.class
+                    : typeof props.category === 'string'
+                      ? props.category
+                      : 'Place';
+                const geomCoords =
+                  namedFeature.geometry?.type === 'Point' &&
+                  Array.isArray(namedFeature.geometry.coordinates) &&
+                  namedFeature.geometry.coordinates.length >= 2
+                    ? (namedFeature.geometry.coordinates as [number, number])
+                    : null;
+                const poiLng = geomCoords ? geomCoords[0] : longitude;
+                const poiLat = geomCoords ? geomCoords[1] : latitude;
+                onSelectPlace({
+                  id: `map-poi-${poiLat.toFixed(5)}-${poiLng.toFixed(5)}`,
+                  label,
+                  address: `${poiLat.toFixed(5)}, ${poiLng.toFixed(5)}`,
+                  latitude: poiLat,
+                  longitude: poiLng,
+                  category: cat,
+                });
+                return;
+              }
+            } catch {
+              // Fall back to coordinate reverse geocode
+            }
+          }
+
           if (onSelectCoordinate) {
             onSelectCoordinate({ latitude, longitude });
           }
@@ -544,10 +688,177 @@ export function RouteMapView({
             zoom: followUser ? 16.5 : 13,
             pitch: activePitch,
           }}
-          trackUserLocation={followUser ? 'default' : undefined}
         />
 
-        {showsUserLocation ? <UserLocation animated accuracy /> : null}
+        {showsUserLocation ? (
+          <UserLocation
+            animated
+            accuracy
+            heading
+          />
+        ) : null}
+
+        {activeOverlay && activeOverlay.lines.features.length > 0 ? (
+          <GeoJSONSource id="osm-transit-lines" data={activeOverlay.lines}>
+            <Layer
+              id="osm-transit-lines-layer"
+              type="line"
+              source="osm-transit-lines"
+              minzoom={10.5}
+              layout={{ 'line-cap': 'round', 'line-join': 'round' }}
+              paint={{
+                'line-color': ['get', 'color'],
+                'line-width': [
+                  'interpolate',
+                  ['linear'],
+                  ['zoom'],
+                  10.5,
+                  1.2,
+                  12.5,
+                  3.2,
+                  15,
+                  5,
+                ],
+                'line-opacity': [
+                  'interpolate',
+                  ['linear'],
+                  ['zoom'],
+                  10.5,
+                  0,
+                  12.2,
+                  0.85,
+                ],
+              }}
+            />
+          </GeoJSONSource>
+        ) : null}
+
+        {activeOverlay && activeOverlay.footpaths.features.length > 0 ? (
+          <GeoJSONSource id="osm-footpaths" data={activeOverlay.footpaths}>
+            <Layer
+              id="osm-footpaths-layer"
+              type="line"
+              source="osm-footpaths"
+              layout={{ 'line-cap': 'round', 'line-join': 'round' }}
+              paint={{
+                'line-color': ['get', 'color'],
+                'line-width': 2.5,
+                'line-dasharray': [2, 1.5],
+                'line-opacity': 0.9,
+              }}
+            />
+          </GeoJSONSource>
+        ) : null}
+
+        {activeOverlay && activeOverlay.stops.features.length > 0 ? (
+          <GeoJSONSource id="osm-transit-stops" data={activeOverlay.stops}>
+            <Layer
+              id="osm-transit-stops-circle"
+              type="circle"
+              source="osm-transit-stops"
+              minzoom={11.5}
+              paint={{
+                'circle-radius': [
+                  'interpolate',
+                  ['linear'],
+                  ['zoom'],
+                  11.5,
+                  2.5,
+                  13,
+                  5.5,
+                  15,
+                  8.5,
+                ],
+                'circle-color': ['get', 'color'],
+                'circle-opacity': [
+                  'interpolate',
+                  ['linear'],
+                  ['zoom'],
+                  11.5,
+                  0,
+                  12.8,
+                  0.92,
+                ],
+                'circle-stroke-width': 1.5,
+                'circle-stroke-color': '#FFFFFF',
+                'circle-stroke-opacity': [
+                  'interpolate',
+                  ['linear'],
+                  ['zoom'],
+                  11.5,
+                  0,
+                  12.8,
+                  1,
+                ],
+              }}
+            />
+            <Layer
+              id="osm-transit-stops-label"
+              type="symbol"
+              source="osm-transit-stops"
+              minzoom={12.5}
+              layout={{
+                'text-field': ['get', 'badge'],
+                'text-size': [
+                  'interpolate',
+                  ['linear'],
+                  ['zoom'],
+                  12.5,
+                  7,
+                  15,
+                  10,
+                ],
+                'text-allow-overlap': true,
+              }}
+              paint={{
+                'text-color': '#FFFFFF',
+                'text-opacity': [
+                  'interpolate',
+                  ['linear'],
+                  ['zoom'],
+                  12.5,
+                  0,
+                  13.5,
+                  1,
+                ],
+              }}
+            />
+          </GeoJSONSource>
+        ) : null}
+
+        {(alternativePolylines ?? []).map((alt) =>
+          alt.points.length >= 2 ? (
+            <GeoJSONSource
+              key={`alt-src-${alt.id}`}
+              id={`alt-src-${alt.id}`}
+              data={{
+                type: 'FeatureCollection',
+                features: [
+                  {
+                    type: 'Feature',
+                    properties: {},
+                    geometry: {
+                      type: 'LineString',
+                      coordinates: alt.points.map((p) => [p.longitude, p.latitude]),
+                    },
+                  },
+                ],
+              }}
+            >
+              <Layer
+                id={`alt-layer-${alt.id}`}
+                type="line"
+                source={`alt-src-${alt.id}`}
+                layout={{ 'line-cap': 'round', 'line-join': 'round' }}
+                paint={{
+                  'line-color': '#94A3B8',
+                  'line-width': 5,
+                  'line-opacity': 0.78,
+                }}
+              />
+            </GeoJSONSource>
+          ) : null
+        )}
 
         <GeoJSONSource id="map-details-source" data={detailsGeoJson}>
           <Layer
@@ -593,6 +904,29 @@ export function RouteMapView({
             ]}
           >
             <Ionicons name="layers-outline" size={20} color={theme.colors.textPrimary} />
+          </Pressable>
+        ) : null}
+
+        {showRecenterButton ? (
+          <Pressable
+            onPress={() => void handleResetNorth()}
+            accessibilityRole="button"
+            accessibilityLabel="Point map north"
+            style={[
+              styles.floatingBtn,
+              {
+                backgroundColor: theme.colors.surface,
+                borderColor: theme.colors.border,
+              },
+            ]}
+          >
+            <View style={{ transform: [{ rotate: `${-mapBearing}deg` }] }}>
+              <Ionicons
+                name="compass-outline"
+                size={22}
+                color={Math.abs(mapBearing) > 2 ? theme.colors.danger : theme.colors.textPrimary}
+              />
+            </View>
           </Pressable>
         ) : null}
 

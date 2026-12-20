@@ -110,9 +110,21 @@ type PostResult<T> =
   | { ok: true; data: T }
   | { ok: false; status: number; errorMessage: string };
 
-async function postJson<T>(url: string, body: unknown): Promise<PostResult<T>> {
+async function postJson<T>(
+  url: string,
+  body: unknown,
+  externalSignal?: AbortSignal
+): Promise<PostResult<T>> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  const onExternalAbort = () => controller.abort();
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      clearTimeout(timer);
+      return { ok: false, status: 0, errorMessage: 'Aborted' };
+    }
+    externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+  }
   try {
     const res = await fetch(url, {
       method: 'POST',
@@ -142,6 +154,7 @@ async function postJson<T>(url: string, body: unknown): Promise<PostResult<T>> {
     };
   } finally {
     clearTimeout(timer);
+    externalSignal?.removeEventListener('abort', onExternalAbort);
   }
 }
 
@@ -293,7 +306,8 @@ export function parseGeoPlacesSuggestResponse(
  */
 export async function suggestPlacesWithAwsApiKey(
   query: string,
-  near?: LatLng | null
+  near?: LatLng | null,
+  signal?: AbortSignal
 ): Promise<AwsPlacesApiResult> {
   const trimmed = query.trim();
   const { region, apiKey } = getAwsLocationConfig();
@@ -304,12 +318,16 @@ export async function suggestPlacesWithAwsApiKey(
     apiKey
   )}`;
 
-  const res = await postJson<GeoPlacesSuggestResponse>(url, {
-    QueryText: trimmed,
-    BiasPosition: [anchor.longitude, anchor.latitude],
-    AdditionalFeatures: ['Core'],
-    MaxResults: 6,
-  });
+  const res = await postJson<GeoPlacesSuggestResponse>(
+    url,
+    {
+      QueryText: trimmed,
+      BiasPosition: [anchor.longitude, anchor.latitude],
+      AdditionalFeatures: ['Core'],
+      MaxResults: 6,
+    },
+    signal
+  );
 
   if (!res.ok) {
     return { places: [], errorStatus: res.status, errorMessage: res.errorMessage };
@@ -325,7 +343,8 @@ export async function suggestPlacesWithAwsApiKey(
  */
 export async function searchPlacesWithAwsApiKey(
   query: string,
-  near?: LatLng | null
+  near?: LatLng | null,
+  signal?: AbortSignal
 ): Promise<AwsPlacesApiResult> {
   const trimmed = query.trim();
   const { region, apiKey } = getAwsLocationConfig();
@@ -336,11 +355,15 @@ export async function searchPlacesWithAwsApiKey(
     apiKey
   )}`;
 
-  const res = await postJson<GeoPlacesSearchResponse>(url, {
-    QueryText: trimmed,
-    BiasPosition: [anchor.longitude, anchor.latitude],
-    MaxResults: 8,
-  });
+  const res = await postJson<GeoPlacesSearchResponse>(
+    url,
+    {
+      QueryText: trimmed,
+      BiasPosition: [anchor.longitude, anchor.latitude],
+      MaxResults: 8,
+    },
+    signal
+  );
 
   if (!res.ok) {
     return { places: [], errorStatus: res.status, errorMessage: res.errorMessage };
@@ -411,13 +434,38 @@ export async function searchNearbyTransitStopsWithAwsApiKey(
 }
 
 /**
- * Reverse-geocodes GPS coordinates using Amazon Location Service GeoPlaces v2.
+ * Resolves a map tap to the nearest POI within 25m first (like Google Maps),
+ * falling back to street/address reverse-geocoding if no POI is right under the tap.
  */
 export async function reverseGeocodeWithAwsApiKey(
   coord: LatLng
 ): Promise<PlaceCandidate | null> {
   const { region, apiKey } = getAwsLocationConfig();
   if (!apiKey) return null;
+
+  const nearbyUrl = `https://places.geo.${region}.amazonaws.com/v2/search-nearby?key=${encodeURIComponent(
+    apiKey
+  )}`;
+  const nearbyRes = await postJson<GeoPlacesSearchResponse>(nearbyUrl, {
+    QueryPosition: [coord.longitude, coord.latitude],
+    QueryRadius: 25,
+    MaxResults: 5,
+  });
+
+  const sortedNearby = (nearbyRes.ok ? nearbyRes.data?.ResultItems ?? [] : [])
+    .slice()
+    .sort((a, b) => (a.Distance ?? 999) - (b.Distance ?? 999));
+  const nearbyItem = sortedNearby[0];
+  if (nearbyItem) {
+    const mappedPoi = mapGeoPlacesItemToCandidate(
+      nearbyItem,
+      'Selected Place',
+      `aws-poi-${coord.latitude.toFixed(5)}-${coord.longitude.toFixed(5)}`
+    );
+    if (mappedPoi) {
+      return mappedPoi;
+    }
+  }
 
   const url = `https://places.geo.${region}.amazonaws.com/v2/reverse-geocode?key=${encodeURIComponent(
     apiKey

@@ -79,7 +79,8 @@ export async function saveLocalReports(reports: AccessibilityReportRecord[]): Pr
 export const DEFAULT_MAP_DETAILS: MapDetailsConfig = {
   showAccessibilityReports: true,
   showSavedPlaces: true,
-  showTransitStops: true,
+  showTransitStops: false,
+  showFootpaths: false,
   enable3DPitch: false,
 };
 

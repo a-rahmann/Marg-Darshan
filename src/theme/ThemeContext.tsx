@@ -13,7 +13,7 @@ export const DEFAULT_INTERFACE_PREFS: InterfacePreferences = {
   textGuidance: true,
   visualGuidance: true,
   voiceAssistantEnabled: true,
-  wakeWordEnabled: false,
+  wakeWordEnabled: true,
   speechSpeed: 1.0,
   vibrationEnabled: true,
   audioAlerts: true,

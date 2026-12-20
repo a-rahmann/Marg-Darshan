@@ -4,13 +4,11 @@ import {
   Platform,
   ScrollView,
   StyleSheet,
-  Text,
   View,
   ViewStyle,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAppTheme } from '../theme/ThemeContext';
-import { en } from '../i18n/en';
 
 interface ScreenContainerProps {
   children: React.ReactNode;
@@ -22,7 +20,6 @@ interface ScreenContainerProps {
 export function ScreenContainer({
   children,
   scroll = true,
-  showDevNotice = false,
   contentStyle,
 }: ScreenContainerProps) {
   const theme = useAppTheme();
@@ -37,31 +34,6 @@ export function ScreenContainer({
       keyboardShouldPersistTaps="handled"
       showsVerticalScrollIndicator={false}
     >
-      {showDevNotice && (
-        <View
-          accessibilityRole="text"
-          style={[
-            styles.devBanner,
-            {
-              backgroundColor: theme.colors.warningSurface,
-              borderColor: theme.colors.border,
-              borderRadius: theme.radii.sm,
-              padding: theme.spacing.sm,
-              marginBottom: theme.spacing.md,
-            },
-          ]}
-        >
-          <Text
-            style={{
-              color: theme.colors.textPrimary,
-              fontSize: theme.typography.caption,
-              fontWeight: theme.typography.weightMedium,
-            }}
-          >
-            {en.devModeNotice}
-          </Text>
-        </View>
-      )}
       {children}
     </ScrollView>
   ) : (

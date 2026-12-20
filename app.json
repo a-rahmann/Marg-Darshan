@@ -56,7 +56,8 @@
             "locationEngine": "default"
           }
         }
-      ]
+      ],
+      "expo-speech-recognition"
     ],
     "extra": {
       "router": {
