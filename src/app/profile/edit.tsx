@@ -4,7 +4,6 @@ import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { ScreenContainer } from '../../components/ScreenContainer';
 import { AccessibleButton } from '../../components/AccessibleButton';
-import { StatusBadge } from '../../components/StatusBadge';
 import { useAppTheme } from '../../theme/ThemeContext';
 import { useAppState } from '../../context/AppContext';
 
@@ -20,8 +19,6 @@ export default function EditProfileScreen() {
   const theme = useAppTheme();
   const {
     profile,
-    syncStatus,
-    syncNote,
     updatePersonalDraft,
     saveProfileChanges,
   } = useAppState();
@@ -191,19 +188,6 @@ export default function EditProfileScreen() {
             );
           })}
         </View>
-      </View>
-
-      <View style={{ marginBottom: theme.spacing.md }}>
-        <StatusBadge
-          label={`Profile sync: ${syncStatus}${syncNote ? ` • ${syncNote}` : ''}`}
-          tone={
-            syncStatus === 'SYNCED'
-              ? 'success'
-              : syncStatus === 'SYNC_ERROR'
-                ? 'danger'
-                : 'info'
-          }
-        />
       </View>
 
       <View style={{ gap: theme.spacing.sm }}>
