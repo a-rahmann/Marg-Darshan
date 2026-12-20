@@ -827,8 +827,9 @@ export async function executeAppAction(
       bridge.updateInterfaceDraft(patch);
       if (action.preferredLanguage) {
         bridge.updatePersonalDraft?.({ preferredLanguage: action.preferredLanguage });
+      } else {
+        await bridge.saveProfileChanges();
       }
-      await bridge.saveProfileChanges();
       return {
         type: action.type,
         ok: true,

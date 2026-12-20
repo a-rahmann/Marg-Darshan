@@ -7,6 +7,7 @@ import {
   GenderOption,
   HomeAddress,
   InterfacePreferences,
+  LanguageCode,
   MapDetailsConfig,
   MapTypeOption,
   MobilityPreferences,
@@ -139,6 +140,7 @@ interface AppContextValue {
   saveCompleteProfile: () => Promise<void>;
   saveHomeAddress: (address?: HomeAddress) => Promise<void>;
   saveProfileChanges: () => Promise<void>;
+  setPreferredLanguage: (language: LanguageCode) => Promise<void>;
   updateJourneyDraft: (patch: Partial<JourneyDraft>) => void;
   addRecentDestination: (place: PlaceCandidate) => Promise<void>;
   toggleFavoritePlace: (place: PlaceCandidate) => Promise<void>;
@@ -443,6 +445,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     await persistProfileEverywhere(updated);
   };
 
+  const setPreferredLanguage = async (language: LanguageCode) => {
+    const updated: FullUserProfile = {
+      ...profile,
+      personal: {
+        ...profile.personal,
+        preferredLanguage: language,
+        updatedAt: new Date().toISOString(),
+      },
+    };
+    await persistProfileEverywhere(updated);
+  };
+
   const updateJourneyDraft = (patch: Partial<JourneyDraft>) => {
     setJourneyDraft((prev) => ({ ...prev, ...patch }));
   };
@@ -641,6 +655,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         saveCompleteProfile,
         saveHomeAddress,
         saveProfileChanges,
+        setPreferredLanguage,
         updateJourneyDraft,
         addRecentDestination,
         toggleFavoritePlace,
