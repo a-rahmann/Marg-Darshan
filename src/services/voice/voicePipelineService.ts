@@ -16,6 +16,9 @@ export function buildWakeAcknowledgement(
   if (language === 'HI') {
     return gender === 'FEMALE' ? 'जी मैडम।' : 'जी सर।';
   }
+  if (language === 'TE') {
+    return gender === 'FEMALE' ? 'అవును మేడమ్.' : 'అవును సార్.';
+  }
   return `Yes, ${honorific}.`;
 }
 
@@ -23,10 +26,14 @@ export function isWakeWordOnly(transcript: string): boolean {
   const clean = transcript
     .trim()
     .toLowerCase()
-    .replace(/[.,!?]+$/g, '')
+    .replace(/[.,!?।]+$/g, '')
     .trim();
-  return /(?:^|\s)(?:hey|hi|ok|okay|hello)?\s*(?:aira|ayra|eyra|ira|aera|era|ara|haira|heera|hira|ayira|aayra|margdarshan)$/i.test(
-    clean
+  return (
+    /(?:^|\s)(?:hey|hi|ok|okay|hello)?\s*(?:aira|ayra|eyra|ira|aera|era|ara|haira|heera|hira|ayira|aayra|margdarshan)$/i.test(
+      clean
+    ) ||
+    /^(?:हे\s*)?(?:आइरा|आयरा|मार्गदर्शन)$/u.test(clean) ||
+    /^(?:హే\s*)?(?:ఐరా|మార్గదర్శన్)$/u.test(clean)
   );
 }
 
@@ -39,7 +46,7 @@ export function stripWakeWordPrefix(transcript: string): string {
   }
   return transcript
     .replace(
-      /^(?:hey|hi|ok|okay|hello)?\s*(?:aira|ayra|eyra|ira|aera|era|ara|haira|heera|hira|ayira|aayra|margdarshan)[\s,.:!?-]*/i,
+      /^(?:hey|hi|ok|okay|hello)?\s*(?:aira|ayra|eyra|ira|aera|era|ara|haira|heera|hira|ayira|aayra|margdarshan|हे\s*आइरा|आइरा|मार्गदर्शन|హే\s*ఐరా|ఐరా|మార్గదర్శన్)[\s,.:!?।-]*/iu,
       ''
     )
     .trim();

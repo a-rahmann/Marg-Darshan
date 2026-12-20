@@ -16,7 +16,7 @@ import { useAppState } from '../../context/AppContext';
 import { triggerNavigationHaptic } from '../../services/navigation/haptics';
 import { inferGuidePose } from '../../services/navigation/guidePose';
 import { getMappingProvider } from '../../services/mapping/mappingProvider';
-import { getSpeechLocale } from '../../i18n';
+import { getSpeechLocale, getTranslations } from '../../i18n';
 import { LatLng } from '../../types/domain';
 
 function distanceMeters(a: LatLng, b: LatLng): number {
@@ -82,6 +82,7 @@ export default function LiveNavigationScreen() {
     updateNavigationState,
     clearNavigationState,
   } = useAppState();
+  const t = getTranslations(profile.personal.preferredLanguage);
   const route = journeyDraft.selectedRoute;
   const [stepIndex, setStepIndex] = useState(0);
   const [userGps, setUserGps] = useState<LatLng | undefined>(
@@ -400,7 +401,7 @@ export default function LiveNavigationScreen() {
                   opacity: 0.92,
                 }}
               >
-                {coveredMeters}m covered • {remainingMeters}m left • ~{remainingMin} min ({route.arrivalText})
+                {coveredMeters}m {t.navigation.covered} • {remainingMeters}m {t.navigation.left} • ~{remainingMin} min ({route.arrivalText})
               </Text>
             </View>
           </View>
@@ -467,7 +468,7 @@ export default function LiveNavigationScreen() {
         <View style={styles.floatingControlsBar}>
           <CompactMapButton
             icon="list-outline"
-            label="Steps"
+            label={t.navigation.steps}
             onPress={() => setShowPlanModal(true)}
             backgroundColor={theme.colors.surface}
             textColor={theme.colors.textPrimary}
@@ -476,7 +477,7 @@ export default function LiveNavigationScreen() {
           />
           <CompactMapButton
             icon={isFinalStep ? 'checkmark-circle' : 'arrow-forward'}
-            label={isFinalStep ? 'Arrive' : 'Next'}
+            label={isFinalStep ? t.navigation.end : t.navigation.next}
             onPress={() => void handleNextStep()}
             backgroundColor={theme.colors.primary}
             textColor={theme.colors.primaryText}
@@ -484,7 +485,7 @@ export default function LiveNavigationScreen() {
           />
           <CompactMapButton
             icon="refresh"
-            label={rerouting ? 'Updating' : 'Reroute'}
+            label={rerouting ? '...' : t.navigation.reroute}
             onPress={() => void handleReroute()}
             backgroundColor={theme.colors.surface}
             textColor={theme.colors.accent}
@@ -493,7 +494,7 @@ export default function LiveNavigationScreen() {
           />
           <CompactMapButton
             icon="close"
-            label="End"
+            label={t.navigation.end}
             onPress={() => {
               clearNavigationState();
               router.replace('/(tabs)');

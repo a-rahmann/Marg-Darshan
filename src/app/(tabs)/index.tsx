@@ -19,6 +19,7 @@ import {
 } from '../../services/mapping/mappingProvider';
 import { shareLocation } from '../../services/mapping/shareLocation';
 import { triggerNavigationHaptic } from '../../services/navigation/haptics';
+import { getTranslations } from '../../i18n';
 import {
   GUIDE_POSE_ORDER,
   inferGuidePose,
@@ -35,6 +36,7 @@ export default function HomeDashboardScreen() {
     addRecentDestination,
     updateJourneyDraft,
   } = useAppState();
+  const t = getTranslations(profile.personal.preferredLanguage);
 
   const [userCoords, setUserCoords] = useState<LatLng | null>(null);
   const [selectedPlace, setSelectedPlace] = useState<PlaceCandidate | null>(null);
@@ -301,7 +303,7 @@ export default function HomeDashboardScreen() {
               fontWeight: selectedPlace ? '600' : '400',
             }}
           >
-            {selectedPlace ? selectedPlace.label : 'Search destination'}
+            {selectedPlace ? selectedPlace.label : t.map.searchDestination}
           </Text>
           {selectedPlace ? (
             <Pressable

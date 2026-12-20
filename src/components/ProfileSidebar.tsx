@@ -16,7 +16,8 @@ import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { useAppTheme } from '../theme/ThemeContext';
 import { useAppState } from '../context/AppContext';
-import { PlaceCandidate } from '../types/domain';
+import { LanguageCode, PlaceCandidate } from '../types/domain';
+import { getTranslations } from '../i18n';
 import {
   getCurrentCoordinatesOnDevice,
   getMappingProvider,
@@ -65,8 +66,11 @@ function ProfileSidebarContent({
     favoritePlaces,
     saveSavedPlace,
     toggleFavoritePlace,
+    updatePersonalDraft,
+    saveProfileChanges,
     signOut,
   } = useAppState();
+  const t = getTranslations(profile.personal.preferredLanguage);
 
   const [drawerView, setDrawerView] = useState<DrawerView>('menu');
   const [showAddFavorite, setShowAddFavorite] = useState(false);
@@ -508,6 +512,76 @@ function ProfileSidebarContent({
                     'Emergency contact, helplines & support',
                     () => setDrawerView('help')
                   )}
+
+                  <View
+                    style={{
+                      marginTop: 12,
+                      padding: 12,
+                      borderRadius: theme.radii.md,
+                      borderWidth: 1,
+                      borderColor: theme.colors.border,
+                      backgroundColor: theme.colors.surfaceMuted,
+                    }}
+                  >
+                    <Text
+                      style={{
+                        color: theme.colors.textSecondary,
+                        fontSize: 11,
+                        fontWeight: '700',
+                        textTransform: 'uppercase',
+                        marginBottom: 8,
+                      }}
+                    >
+                      {t.common.language}
+                    </Text>
+                    <View style={{ flexDirection: 'row', gap: 6 }}>
+                      {(
+                        [
+                          { code: 'EN', label: 'English' },
+                          { code: 'HI', label: 'हिन्दी' },
+                          { code: 'TE', label: 'తెలుగు' },
+                        ] as { code: LanguageCode; label: string }[]
+                      ).map((opt) => {
+                        const active = profile.personal.preferredLanguage === opt.code;
+                        return (
+                          <Pressable
+                            key={opt.code}
+                            onPress={() => {
+                              updatePersonalDraft({ preferredLanguage: opt.code });
+                              void saveProfileChanges();
+                            }}
+                            accessibilityRole="button"
+                            accessibilityState={{ selected: active }}
+                            style={{
+                              flex: 1,
+                              paddingVertical: 8,
+                              borderRadius: 99,
+                              alignItems: 'center',
+                              backgroundColor: active
+                                ? theme.colors.primary
+                                : theme.colors.surface,
+                              borderWidth: 1,
+                              borderColor: active
+                                ? theme.colors.primary
+                                : theme.colors.border,
+                            }}
+                          >
+                            <Text
+                              style={{
+                                color: active
+                                  ? theme.colors.primaryText
+                                  : theme.colors.textPrimary,
+                                fontSize: 12,
+                                fontWeight: '700',
+                              }}
+                            >
+                              {opt.label}
+                            </Text>
+                          </Pressable>
+                        );
+                      })}
+                    </View>
+                  </View>
                 </>
               ) : null}
 

@@ -307,7 +307,8 @@ export function parseGeoPlacesSuggestResponse(
 export async function suggestPlacesWithAwsApiKey(
   query: string,
   near?: LatLng | null,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  language?: 'en' | 'hi' | 'te'
 ): Promise<AwsPlacesApiResult> {
   const trimmed = query.trim();
   const { region, apiKey } = getAwsLocationConfig();
@@ -325,6 +326,7 @@ export async function suggestPlacesWithAwsApiKey(
       BiasPosition: [anchor.longitude, anchor.latitude],
       AdditionalFeatures: ['Core'],
       MaxResults: 6,
+      ...(language ? { Language: language } : {}),
     },
     signal
   );
@@ -344,7 +346,8 @@ export async function suggestPlacesWithAwsApiKey(
 export async function searchPlacesWithAwsApiKey(
   query: string,
   near?: LatLng | null,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  language?: 'en' | 'hi' | 'te'
 ): Promise<AwsPlacesApiResult> {
   const trimmed = query.trim();
   const { region, apiKey } = getAwsLocationConfig();
@@ -361,6 +364,7 @@ export async function searchPlacesWithAwsApiKey(
       QueryText: trimmed,
       BiasPosition: [anchor.longitude, anchor.latitude],
       MaxResults: 8,
+      ...(language ? { Language: language } : {}),
     },
     signal
   );
@@ -518,8 +522,9 @@ export async function computeRoutesWithAwsApiKey(params: {
   originLabel: string;
   destinationLabel: string;
   transportMode: TransportMode;
+  language?: 'en' | 'hi' | 'te';
 }): Promise<AwsRoutesApiResult> {
-  const { origin, destination, destinationLabel, transportMode } = params;
+  const { origin, destination, destinationLabel, transportMode, language } = params;
   const { region, apiKey } = getAwsLocationConfig();
   if (!apiKey) return { routes: [] };
 
@@ -538,6 +543,7 @@ export async function computeRoutesWithAwsApiKey(params: {
       LegGeometryFormat: 'Simple',
       LegAdditionalFeatures: ['Summary', 'TravelStepInstructions'],
       MaxAlternatives: 2,
+      ...(language ? { Languages: [language] } : {}),
     }),
     isTransit
       ? searchNearbyTransitStopsWithAwsApiKey(origin, 'ALL', 1500)
