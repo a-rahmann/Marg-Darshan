@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
 import { Alert, Image, Pressable, StyleSheet, Text, View } from 'react-native';
-import * as ImagePicker from 'expo-image-picker';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { ScreenContainer } from '../../components/ScreenContainer';
@@ -33,22 +32,41 @@ export default function EditProfileScreen() {
   const presetParts = isPreset ? currentAvatar!.split(':') : null;
 
   const handlePickDevicePhoto = async () => {
-    const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (!perm.granted) {
+    const expoGlobal = globalThis as {
+      expo?: { modules?: Record<string, unknown> };
+    };
+    if (!expoGlobal.expo?.modules?.ExponentImagePicker) {
       Alert.alert(
-        'Photo Library Permission',
-        'Please allow photo library access to choose a profile picture.'
+        'Device Gallery Unavailable',
+        'Preset avatars work right now. Rebuild your Development Build APK to enable picking photos from your device gallery.'
       );
       return;
     }
-    const res = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ['images'],
-      allowsEditing: true,
-      aspect: [1, 1],
-      quality: 0.7,
-    });
-    if (!res.canceled && res.assets?.[0]?.uri) {
-      updatePersonalDraft({ avatarUri: res.assets[0].uri });
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const ImagePicker = require('expo-image-picker') as typeof import('expo-image-picker');
+      const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (!perm.granted) {
+        Alert.alert(
+          'Photo Library Permission',
+          'Please allow photo library access to choose a profile picture.'
+        );
+        return;
+      }
+      const res = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
+        allowsEditing: true,
+        aspect: [1, 1],
+        quality: 0.7,
+      });
+      if (!res.canceled && res.assets?.[0]?.uri) {
+        updatePersonalDraft({ avatarUri: res.assets[0].uri });
+      }
+    } catch {
+      Alert.alert(
+        'Device Gallery Unavailable',
+        'Preset avatars work right now. Rebuild your Development Build APK to enable device photo picking.'
+      );
     }
   };
 
