@@ -35,8 +35,7 @@ export function FloatingNavBar() {
   const isHome = topGroup === '(tabs)' && (!subRoute || subRoute === 'index');
   const isPlanner = topGroup === 'journey';
   const isAssistant = topGroup === '(tabs)' && subRoute === 'assistant';
-  const isReports =
-    (topGroup === '(tabs)' && subRoute === 'reports') || topGroup === 'reports';
+  const isSos = topGroup === '(tabs)' && subRoute === 'sos';
   const isProfile =
     (topGroup === '(tabs)' && subRoute === 'profile') || topGroup === 'profile';
 
@@ -75,12 +74,12 @@ export function FloatingNavBar() {
       onPress: () => router.navigate('/(tabs)/assistant'),
     },
     {
-      key: 'reports',
-      label: t.tabs.reports,
-      icon: 'alert-circle-outline',
-      activeIcon: 'alert-circle',
-      active: isReports,
-      onPress: () => router.navigate('/(tabs)/reports'),
+      key: 'sos',
+      label: 'SOS',
+      icon: 'warning-outline',
+      activeIcon: 'warning',
+      active: isSos,
+      onPress: () => router.navigate('/(tabs)/sos'),
     },
     {
       key: 'profile',
@@ -141,6 +140,8 @@ export function FloatingNavBar() {
             );
           }
 
+          const activeColor =
+            item.key === 'sos' ? '#DC2626' : theme.colors.primary;
           return (
             <Pressable
               key={item.key}
@@ -153,14 +154,14 @@ export function FloatingNavBar() {
               <Ionicons
                 name={item.active ? item.activeIcon : item.icon}
                 size={20}
-                color={item.active ? theme.colors.primary : theme.colors.textSecondary}
+                color={item.active ? activeColor : theme.colors.textSecondary}
               />
               <Text
                 numberOfLines={1}
                 style={{
                   fontSize: 10.5,
                   fontWeight: item.active ? '700' : '600',
-                  color: item.active ? theme.colors.primary : theme.colors.textSecondary,
+                  color: item.active ? activeColor : theme.colors.textSecondary,
                   marginTop: 2,
                 }}
               >

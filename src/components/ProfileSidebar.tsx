@@ -61,7 +61,6 @@ function ProfileSidebarContent({
   const theme = useAppTheme();
   const {
     profile,
-    syncStatus,
     recentDestinations,
     favoritePlaces,
     saveSavedPlace,
@@ -134,7 +133,9 @@ function ProfileSidebarContent({
     animateCloseThen(onClose);
   };
 
-  const handleNavigate = (route: '/profile/edit' | '/(tabs)/profile' | '/reports/submit') => {
+  const handleNavigate = (
+    route: '/profile/edit' | '/(tabs)/profile' | '/(tabs)/reports' | '/reports/submit'
+  ) => {
     void triggerNavigationHaptic('SELECTION', profile.interfacePrefs.vibrationEnabled);
     animateCloseThen(() => {
       onClose();
@@ -400,28 +401,6 @@ function ProfileSidebarContent({
                 >
                   {profile.personal.email || 'Signed in locally'}
                 </Text>
-                <View
-                  style={[
-                    styles.statusTag,
-                    { backgroundColor: theme.colors.surfaceMuted },
-                  ]}
-                >
-                  <View
-                    style={[
-                      styles.statusDot,
-                      { backgroundColor: theme.colors.primary },
-                    ]}
-                  />
-                  <Text
-                    style={{
-                      color: theme.colors.textSecondary,
-                      fontSize: 11,
-                      fontWeight: '600',
-                    }}
-                  >
-                    {syncStatus === 'SYNCED' ? 'Cloud Synced' : 'Local Profile'}
-                  </Text>
-                </View>
               </View>
             ) : (
               <View
@@ -504,6 +483,12 @@ function ProfileSidebarContent({
                     favoritePlaces.length > 0
                       ? String(favoritePlaces.length)
                       : undefined
+                  )}
+                  {renderMenuRow(
+                    'alert-circle-outline',
+                    t.home.myReports,
+                    t.home.myReportsSub,
+                    () => handleNavigate('/(tabs)/reports')
                   )}
                   {renderMenuRow(
                     'help-circle-outline',

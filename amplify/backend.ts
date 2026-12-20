@@ -6,6 +6,7 @@ import { data } from './data/resource';
 import { storage } from './storage/resource';
 import { routePlanner } from './functions/route-planner/resource';
 import { bedrockAssistant } from './functions/bedrock-assistant/resource';
+import { sosNotifier } from './functions/sos-notifier/resource';
 
 const backend = defineBackend({
   auth,
@@ -13,6 +14,7 @@ const backend = defineBackend({
   storage,
   routePlanner,
   bedrockAssistant,
+  sosNotifier,
 });
 
 const BEDROCK_APAC_NOVA_LITE_PROFILE_ID = 'apac.amazon.nova-lite-v1:0';
@@ -71,5 +73,15 @@ backend.bedrockAssistant.resources.lambda.addToRolePolicy(
         'bedrock:InferenceProfileArn': apacNovaLiteProfileArn,
       },
     },
+  })
+);
+
+// Grant Amazon SNS direct SMS Publish permission to sosNotifier Lambda for Emergency SOS alerts.
+// Direct SMS publishing to phone numbers requires Resource: '*'.
+backend.sosNotifier.resources.lambda.addToRolePolicy(
+  new PolicyStatement({
+    sid: 'AllowSosNotifierSnsSmsPublish',
+    actions: ['sns:Publish'],
+    resources: ['*'],
   })
 );

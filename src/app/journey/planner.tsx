@@ -1,6 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import * as Location from 'expo-location';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { ScreenContainer } from '../../components/ScreenContainer';
@@ -69,22 +68,22 @@ export default function JourneyPlannerScreen() {
     setLocLoading(true);
     setError('');
     try {
-      const { status } = await Location.requestForegroundPermissionsAsync();
-      if (status !== 'granted') {
-        setError('Location permission denied. You can enter a starting address manually.');
+      const coords = await getCurrentCoordinatesOnDevice(true);
+      if (!coords) {
+        setError('Could not read GPS right now. Check location permission or enter your starting point manually.');
         return;
       }
-      const pos = await Location.getCurrentPositionAsync({
-        accuracy: Location.Accuracy.Balanced,
-      });
-      const resolved = await reverseGeocodePlace(
-        { latitude: pos.coords.latitude, longitude: pos.coords.longitude },
-        'Current Location'
-      );
+      let label = 'Current Location';
+      try {
+        const resolved = await reverseGeocodePlace(coords, 'Current Location');
+        label = resolved.label || resolved.address || 'Current Location';
+      } catch {
+        label = 'Current Location';
+      }
       updateJourneyDraft({
-        originLabel: resolved.label || resolved.address,
-        originLat: pos.coords.latitude,
-        originLng: pos.coords.longitude,
+        originLabel: label,
+        originLat: coords.latitude,
+        originLng: coords.longitude,
       });
     } catch {
       setError('Could not read GPS right now. Enter your starting point manually.');

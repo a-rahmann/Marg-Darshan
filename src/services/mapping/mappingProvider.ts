@@ -323,15 +323,36 @@ export async function getCurrentCoordinatesOnDevice(
         return cachedDeviceCoords;
       }
     }
-    const pos = await Location.getCurrentPositionAsync({
-      accuracy: Location.Accuracy.Balanced,
-    });
-    cachedDeviceCoords = {
-      latitude: pos.coords.latitude,
-      longitude: pos.coords.longitude,
-    };
-    cachedDeviceCoordsAt = Date.now();
-    return cachedDeviceCoords;
+    const getPosWithTimeout = () =>
+      Promise.race([
+        Location.getCurrentPositionAsync({
+          accuracy: Location.Accuracy.Balanced,
+        }),
+        new Promise<never>((_, reject) =>
+          setTimeout(() => reject(new Error('GPS timeout')), 5000)
+        ),
+      ]);
+
+    try {
+      const pos = await getPosWithTimeout();
+      cachedDeviceCoords = {
+        latitude: pos.coords.latitude,
+        longitude: pos.coords.longitude,
+      };
+      cachedDeviceCoordsAt = Date.now();
+      return cachedDeviceCoords;
+    } catch {
+      const last = await Location.getLastKnownPositionAsync();
+      if (last) {
+        cachedDeviceCoords = {
+          latitude: last.coords.latitude,
+          longitude: last.coords.longitude,
+        };
+        cachedDeviceCoordsAt = Date.now();
+        return cachedDeviceCoords;
+      }
+      return cachedDeviceCoords;
+    }
   } catch {
     return cachedDeviceCoords;
   }
