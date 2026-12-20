@@ -6,7 +6,6 @@ import { router } from 'expo-router';
 import { ScreenContainer } from '../../components/ScreenContainer';
 import { AccessibleInput } from '../../components/AccessibleInput';
 import { AccessibleButton } from '../../components/AccessibleButton';
-import { ChoiceGroup, ChoiceItem } from '../../components/ChoiceGroup';
 import { StatusBadge } from '../../components/StatusBadge';
 import { RouteMapView } from '../../components/RouteMapView';
 import { useAppTheme } from '../../theme/ThemeContext';
@@ -19,29 +18,25 @@ import {
   reverseGeocodePlace,
 } from '../../services/mapping/mappingProvider';
 
-const TRANSPORT_MODES: ChoiceItem<TransportMode>[] = [
-  { value: 'TRANSIT', label: 'Public transportation' },
-  { value: 'WALK', label: 'Walking' },
-  { value: 'DRIVE', label: 'Personal vehicle' },
-  { value: 'MULTIMODAL', label: 'Combination of transport modes' },
+const TRANSPORT_MODES: {
+  value: TransportMode;
+  label: string;
+  icon: keyof typeof Ionicons.glyphMap;
+}[] = [
+  { value: 'TRANSIT', label: 'Transit', icon: 'bus-outline' },
+  { value: 'WALK', label: 'Walk', icon: 'walk-outline' },
+  { value: 'DRIVE', label: 'Drive', icon: 'car-outline' },
+  { value: 'MULTIMODAL', label: 'Multi-mode', icon: 'git-branch-outline' },
 ];
 
-const RANKING_OBJECTIVES: ChoiceItem<RankingMode>[] = [
-  {
-    value: 'BALANCED',
-    label: 'Balanced (Recommended)',
-    description: 'Balances duration, walking distance, transfers, and available fare',
-  },
-  {
-    value: 'FASTEST',
-    label: 'Fastest',
-    description: 'Prioritizes shortest duration while honoring mandatory accessibility rules',
-  },
-  {
-    value: 'CHEAPEST',
-    label: 'Cheapest',
-    description: 'Prioritizes lower fare when reliable fare data is available',
-  },
+const RANKING_OBJECTIVES: {
+  value: RankingMode;
+  label: string;
+  icon: keyof typeof Ionicons.glyphMap;
+}[] = [
+  { value: 'BALANCED', label: 'Balanced', icon: 'options-outline' },
+  { value: 'FASTEST', label: 'Fastest', icon: 'flash-outline' },
+  { value: 'CHEAPEST', label: 'Cheapest', icon: 'pricetag-outline' },
 ];
 
 export default function JourneyPlannerScreen() {
@@ -466,35 +461,104 @@ export default function JourneyPlannerScreen() {
       <Text
         style={{
           color: theme.colors.textPrimary,
-          fontSize: theme.typography.subheading,
-          fontWeight: theme.typography.weightBold,
-          marginBottom: theme.spacing.sm,
+          fontSize: 13,
+          fontWeight: '700',
+          textTransform: 'uppercase',
+          letterSpacing: 0.4,
+          marginBottom: 8,
         }}
       >
         Transportation preference
       </Text>
-      <ChoiceGroup
-        items={TRANSPORT_MODES}
-        selectedValues={[journeyDraft.transportMode]}
-        onToggle={(transportMode) => updateJourneyDraft({ transportMode })}
-      />
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+        {TRANSPORT_MODES.map((m) => {
+          const active = journeyDraft.transportMode === m.value;
+          return (
+            <Pressable
+              key={m.value}
+              onPress={() => updateJourneyDraft({ transportMode: m.value })}
+              accessibilityRole="radio"
+              accessibilityState={{ selected: active }}
+              style={[
+                styles.modeCard,
+                {
+                  backgroundColor: active
+                    ? theme.colors.accentSurface
+                    : theme.colors.surface,
+                  borderColor: active ? theme.colors.primary : theme.colors.border,
+                  borderWidth: active ? 1.5 : 1,
+                },
+              ]}
+            >
+              <Ionicons
+                name={m.icon}
+                size={18}
+                color={active ? theme.colors.primary : theme.colors.textSecondary}
+              />
+              <Text
+                style={{
+                  color: active ? theme.colors.primary : theme.colors.textPrimary,
+                  fontSize: 13,
+                  fontWeight: active ? '700' : '600',
+                }}
+              >
+                {m.label}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
 
       <Text
         style={{
           color: theme.colors.textPrimary,
-          fontSize: theme.typography.subheading,
-          fontWeight: theme.typography.weightBold,
-          marginTop: theme.spacing.lg,
-          marginBottom: theme.spacing.sm,
+          fontSize: 13,
+          fontWeight: '700',
+          textTransform: 'uppercase',
+          letterSpacing: 0.4,
+          marginTop: 18,
+          marginBottom: 8,
         }}
       >
         Route objective
       </Text>
-      <ChoiceGroup
-        items={RANKING_OBJECTIVES}
-        selectedValues={[journeyDraft.rankingMode]}
-        onToggle={(rankingMode) => updateJourneyDraft({ rankingMode })}
-      />
+      <View style={{ flexDirection: 'row', gap: 8 }}>
+        {RANKING_OBJECTIVES.map((obj) => {
+          const active = journeyDraft.rankingMode === obj.value;
+          return (
+            <Pressable
+              key={obj.value}
+              onPress={() => updateJourneyDraft({ rankingMode: obj.value })}
+              accessibilityRole="radio"
+              accessibilityState={{ selected: active }}
+              style={[
+                styles.objectivePill,
+                {
+                  backgroundColor: active
+                    ? theme.colors.primary
+                    : theme.colors.surface,
+                  borderColor: active ? theme.colors.primary : theme.colors.border,
+                },
+              ]}
+            >
+              <Ionicons
+                name={obj.icon}
+                size={15}
+                color={active ? theme.colors.primaryText : theme.colors.textSecondary}
+              />
+              <Text
+                style={{
+                  color: active ? theme.colors.primaryText : theme.colors.textPrimary,
+                  fontSize: 12.5,
+                  fontWeight: '700',
+                }}
+              >
+                {obj.label}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
 
       <View style={{ height: theme.spacing.lg }} />
       <AccessibleButton label="Compare accessible routes" onPress={() => void handleFindRoutes()} />
@@ -529,6 +593,25 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 10,
     borderRadius: 12,
+    borderWidth: 1,
+  },
+  modeCard: {
+    width: '48.5%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 11,
+    borderRadius: 12,
+  },
+  objectivePill: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    paddingVertical: 10,
+    borderRadius: 99,
     borderWidth: 1,
   },
 });

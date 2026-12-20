@@ -28,7 +28,7 @@ export function ScreenContainer({
     <ScrollView
       contentContainerStyle={[
         styles.scrollContent,
-        { padding: theme.spacing.md },
+        { padding: theme.spacing.md, paddingBottom: 104 },
         contentStyle,
       ]}
       keyboardShouldPersistTaps="handled"
