@@ -1,11 +1,12 @@
 import { LanguageCode } from '../types/domain';
 import { en, TranslationDictionary } from './en';
+import { hi } from './hi';
+import { te } from './te';
 
 const dictionaries: Record<LanguageCode, TranslationDictionary> = {
   EN: en,
-  // Placeholders ready for Phase 5+ localized strings; safely falls back to English
-  HI: en,
-  TE: en,
+  HI: hi,
+  TE: te,
 };
 
 const speechLocaleMap: Record<LanguageCode, string> = {

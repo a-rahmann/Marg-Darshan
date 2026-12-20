@@ -71,6 +71,7 @@ export interface ValidatedAssistantAction {
   avoidStairs?: boolean;
   avoidSteepSlopes?: boolean;
   walkingDistanceLimitMeters?: number;
+  preferredLanguage?: 'EN' | 'HI' | 'TE';
   speechSpeed?: number;
   audioAlerts?: boolean;
   visualAlerts?: boolean;
@@ -198,6 +199,10 @@ export function parseAndValidateAssistantAction(
     typeof obj.walkingDistanceLimitMeters === 'number' && Number.isFinite(obj.walkingDistanceLimitMeters)
       ? obj.walkingDistanceLimitMeters
       : undefined;
+  const preferredLanguage =
+    obj.preferredLanguage === 'EN' || obj.preferredLanguage === 'HI' || obj.preferredLanguage === 'TE'
+      ? obj.preferredLanguage
+      : undefined;
   const speechSpeed =
     typeof obj.speechSpeed === 'number' && Number.isFinite(obj.speechSpeed)
       ? obj.speechSpeed
@@ -235,6 +240,7 @@ export function parseAndValidateAssistantAction(
     ...(avoidStairs != null ? { avoidStairs } : {}),
     ...(avoidSteepSlopes != null ? { avoidSteepSlopes } : {}),
     ...(walkingDistanceLimitMeters != null ? { walkingDistanceLimitMeters } : {}),
+    ...(preferredLanguage ? { preferredLanguage } : {}),
     ...(speechSpeed != null ? { speechSpeed } : {}),
     ...(audioAlerts != null ? { audioAlerts } : {}),
     ...(visualAlerts != null ? { visualAlerts } : {}),
@@ -471,6 +477,55 @@ export function buildOfflineAssistantResponse(params: {
     );
 
   const extractedDest = extractDestinationPhrase(message);
+
+  if (
+    /\b(hindi|हिन्दी|हिंदी)\b/i.test(lower) &&
+    /\b(language|speak|switch|change|talk|में|बोल|बोलो)\b/i.test(lower)
+  ) {
+    return {
+      reply: 'भाषा हिन्दी में बदल दी गई है।',
+      source: 'OFFLINE_FALLBACK',
+      backendStatus: 'OFFLINE_FALLBACK',
+      notice: reasonNotice,
+      action: {
+        type: 'UPDATE_INTERFACE_PREFERENCES',
+        preferredLanguage: 'HI',
+        requiresConfirmation: false,
+      },
+    };
+  }
+  if (
+    /\b(telugu|తెలుగు)\b/i.test(lower) &&
+    /\b(language|speak|switch|change|talk|లో|మాట్లాడు)\b/i.test(lower)
+  ) {
+    return {
+      reply: 'భాష తెలుగులోకి మార్చబడింది.',
+      source: 'OFFLINE_FALLBACK',
+      backendStatus: 'OFFLINE_FALLBACK',
+      notice: reasonNotice,
+      action: {
+        type: 'UPDATE_INTERFACE_PREFERENCES',
+        preferredLanguage: 'TE',
+        requiresConfirmation: false,
+      },
+    };
+  }
+  if (
+    /\b(english)\b/i.test(lower) &&
+    /\b(language|speak|switch|change|talk)\b/i.test(lower)
+  ) {
+    return {
+      reply: 'Language switched to English.',
+      source: 'OFFLINE_FALLBACK',
+      backendStatus: 'OFFLINE_FALLBACK',
+      notice: reasonNotice,
+      action: {
+        type: 'UPDATE_INTERFACE_PREFERENCES',
+        preferredLanguage: 'EN',
+        requiresConfirmation: false,
+      },
+    };
+  }
 
   const wantsStartNav =
     /\b(start|begin|launch|started)\b.*\b(navigation|navigating|guidance|trip)\b/i.test(

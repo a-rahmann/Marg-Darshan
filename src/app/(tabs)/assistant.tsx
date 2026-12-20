@@ -23,7 +23,7 @@ import { AccessibleButton } from '../../components/AccessibleButton';
 import { StatusBadge } from '../../components/StatusBadge';
 import { useAppTheme } from '../../theme/ThemeContext';
 import { useAppState } from '../../context/AppContext';
-import { getSpeechLocale } from '../../i18n';
+import { getSpeechLocale, getTranslations } from '../../i18n';
 import {
   AssistantChatTurn,
   ValidatedAssistantAction,
@@ -64,6 +64,7 @@ export default function AssistantScreen() {
     reorderWaypoints,
     updateMobilityDraft,
     updateInterfaceDraft,
+    updatePersonalDraft,
     saveProfileChanges,
     addAccessibilityReport,
     updateAccessibilityReport,
@@ -74,6 +75,7 @@ export default function AssistantScreen() {
   const [speaking, setSpeaking] = useState(false);
   const [twoWayVoice, setTwoWayVoice] = useState(true);
   const wakeStatus = useMemo(() => getWakeWordStatus(), []);
+  const t = getTranslations(profile.personal.preferredLanguage);
   const [planningAction, setPlanningAction] = useState(false);
   const [errorText, setErrorText] = useState('');
   const [sourceBadge, setSourceBadge] = useState<{
@@ -200,6 +202,7 @@ export default function AssistantScreen() {
     reorderWaypoints,
     updateMobilityDraft,
     updateInterfaceDraft,
+    updatePersonalDraft,
     saveProfileChanges,
     addAccessibilityReport,
     updateAccessibilityReport,
@@ -736,7 +739,7 @@ export default function AssistantScreen() {
               fontWeight: theme.typography.weightBold,
             }}
           >
-            2-Way Voice Conversation
+            {t.assistant.twoWayVoice}
           </Text>
           <Text
             style={{
@@ -744,7 +747,7 @@ export default function AssistantScreen() {
               fontSize: theme.typography.caption,
             }}
           >
-            Speak naturally and hear AI responses aloud
+            {t.assistant.twoWayVoiceSub}
           </Text>
         </View>
         <Switch
@@ -817,7 +820,7 @@ export default function AssistantScreen() {
                 fontWeight: theme.typography.weightBold,
               }}
             >
-              {voice.listening ? 'Listening... Tap to stop' : 'Tap to Speak'}
+              {voice.listening ? t.assistant.listening : t.assistant.tapToSpeak}
             </Text>
           </Pressable>
 
@@ -844,20 +847,20 @@ export default function AssistantScreen() {
         </View>
 
       <AccessibleInput
-        label="Ask Margdarshan Assistant"
+        label={t.assistant.askLabel}
         value={input}
         onChangeText={setInput}
-        placeholder="e.g., Plan a route avoiding stairs to Secunderabad Station"
+        placeholder={t.assistant.askPlaceholder}
         onSubmitEditing={() => void handleSend()}
       />
       <AccessibleButton
-        label={sending ? 'Sending...' : 'Send message'}
+        label={sending ? t.assistant.sending : t.assistant.sendMessage}
         disabled={sending || !input.trim()}
         onPress={() => void handleSend()}
       />
       <View style={{ height: theme.spacing.sm }} />
       <AccessibleButton
-        label="Open Journey Planner"
+        label={t.assistant.openPlanner}
         variant="outline"
         onPress={() => router.push('/journey/planner')}
       />

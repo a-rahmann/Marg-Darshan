@@ -10,6 +10,8 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useAppTheme } from '../theme/ThemeContext';
+import { useAppState } from '../context/AppContext';
+import { getTranslations } from '../i18n';
 import { PlaceCandidate } from '../types/domain';
 import {
   fetchWeatherForLocation,
@@ -95,6 +97,8 @@ export function DestinationPreviewSheet({
   onClearPlace,
 }: DestinationPreviewSheetProps) {
   const theme = useAppTheme();
+  const { profile } = useAppState();
+  const t = getTranslations(profile.personal.preferredLanguage);
   const [weather, setWeather] = useState<LocationWeather | null>(null);
   const [details, setDetails] = useState<RichPlaceDetails | null>(null);
   const [expanded, setExpanded] = useState(false);
@@ -159,7 +163,7 @@ export function DestinationPreviewSheet({
             >
               <Ionicons name="home-outline" size={12} color={theme.colors.primary} />
               <Text style={{ color: theme.colors.primary, fontSize: 11, fontWeight: '700' }}>
-                Home
+                {t.map.homeChip}
               </Text>
             </Pressable>
           ) : null}
@@ -190,12 +194,12 @@ export function DestinationPreviewSheet({
             </Pressable>
           ))}
           {[
-            { label: 'Bus Stops', query: 'bus stop', icon: 'bus-outline' as const },
-            { label: 'Metro', query: 'metro station', icon: 'subway-outline' as const },
-            { label: 'Railway', query: 'railway station', icon: 'train-outline' as const },
-            { label: 'Hospitals', query: 'hospital', icon: 'medkit-outline' as const },
-            { label: 'Cafes', query: 'cafe', icon: 'cafe-outline' as const },
-            { label: 'Parks', query: 'park', icon: 'leaf-outline' as const },
+            { label: t.map.busStops, query: 'bus stop', icon: 'bus-outline' as const },
+            { label: t.map.metro, query: 'metro station', icon: 'subway-outline' as const },
+            { label: t.map.railway, query: 'railway station', icon: 'train-outline' as const },
+            { label: t.map.hospitals, query: 'hospital', icon: 'medkit-outline' as const },
+            { label: t.map.cafes, query: 'cafe', icon: 'cafe-outline' as const },
+            { label: t.map.parks, query: 'park', icon: 'leaf-outline' as const },
           ].map((item) => (
             <Pressable
               key={item.label}
@@ -646,7 +650,7 @@ export function DestinationPreviewSheet({
               fontWeight: '700',
             }}
           >
-            Directions
+            {t.common.directions}
           </Text>
         </Pressable>
 
@@ -677,7 +681,7 @@ export function DestinationPreviewSheet({
               fontWeight: '600',
             }}
           >
-            {isFavorite ? 'Saved' : 'Save'}
+            {isFavorite ? t.common.saved : t.common.save}
           </Text>
         </Pressable>
 
@@ -707,7 +711,7 @@ export function DestinationPreviewSheet({
                 fontWeight: '600',
               }}
             >
-              Share
+              {t.common.share}
             </Text>
           </Pressable>
         ) : null}

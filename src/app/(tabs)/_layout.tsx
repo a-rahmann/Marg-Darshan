@@ -2,9 +2,13 @@ import React from 'react';
 import { Tabs } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useAppTheme } from '../../theme/ThemeContext';
+import { useAppState } from '../../context/AppContext';
+import { getTranslations } from '../../i18n';
 
 export default function TabsLayout() {
   const theme = useAppTheme();
+  const { profile } = useAppState();
+  const t = getTranslations(profile.personal.preferredLanguage);
 
   return (
     <Tabs
@@ -29,7 +33,7 @@ export default function TabsLayout() {
       <Tabs.Screen
         name="index"
         options={{
-          title: 'Home',
+          title: t.tabs.home,
           tabBarAccessibilityLabel: 'Home Dashboard',
           tabBarIcon: ({ color, size }) => (
             <Ionicons name="home-outline" size={size} color={typeof color === 'string' ? color : theme.colors.primary} />
@@ -39,7 +43,7 @@ export default function TabsLayout() {
       <Tabs.Screen
         name="assistant"
         options={{
-          title: 'Assistant',
+          title: t.tabs.assistant,
           tabBarAccessibilityLabel: 'Margdarshan Assistant',
           tabBarIcon: ({ color, size }) => (
             <Ionicons name="mic-outline" size={size} color={typeof color === 'string' ? color : theme.colors.primary} />
@@ -49,7 +53,7 @@ export default function TabsLayout() {
       <Tabs.Screen
         name="reports"
         options={{
-          title: 'Reports',
+          title: t.tabs.reports,
           tabBarAccessibilityLabel: 'Community Reports',
           tabBarIcon: ({ color, size }) => (
             <Ionicons name="alert-circle-outline" size={size} color={typeof color === 'string' ? color : theme.colors.primary} />
@@ -60,7 +64,7 @@ export default function TabsLayout() {
         name="profile"
         options={{
           href: null,
-          title: 'Settings',
+          title: t.tabs.profile,
           tabBarAccessibilityLabel: 'Profile and Settings',
         }}
       />

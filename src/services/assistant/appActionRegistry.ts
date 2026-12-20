@@ -115,6 +115,7 @@ export interface AppActionContextBridge {
   reorderWaypoints: (fromIndex: number, toIndex: number) => void;
   updateMobilityDraft: (patch: Partial<MobilityPreferences>) => void;
   updateInterfaceDraft: (patch: Partial<InterfacePreferences>) => void;
+  updatePersonalDraft?: (patch: { preferredLanguage?: 'EN' | 'HI' | 'TE' }) => void;
   saveProfileChanges: () => Promise<void>;
   addAccessibilityReport: (
     report: Omit<
@@ -825,14 +826,19 @@ export async function executeAppAction(
       if (action.voiceGuidance != null) patch.voiceGuidance = action.voiceGuidance;
       bridge.updateInterfaceDraft(patch);
       if (action.preferredLanguage) {
-        // Language is stored on personal profile
-        bridge.updateJourneyDraft({});
+        bridge.updatePersonalDraft?.({ preferredLanguage: action.preferredLanguage });
       }
       await bridge.saveProfileChanges();
       return {
         type: action.type,
         ok: true,
-        summary: 'Updated your guidance and interface preferences.',
+        summary: action.preferredLanguage
+          ? action.preferredLanguage === 'HI'
+            ? 'भाषा हिन्दी में बदल दी गई है।'
+            : action.preferredLanguage === 'TE'
+              ? 'భాష తెలుగులోకి మార్చబడింది.'
+              : 'Language switched to English.'
+          : 'Updated your guidance and interface preferences.',
       };
     }
 
